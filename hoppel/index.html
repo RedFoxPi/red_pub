@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Hoppels Futtersuche</title>
+<meta name="claude:search" content="A side-scrolling jump and run game in German, in the spirit of classic platformers. A rabbit hops on all fours through a meadow, an autumn forest and a moonlit vegetable garden, collects carrots, nibble sticks and lettuce, and dodges hedgehogs, foxes, crows and moles. Played with touch buttons on a phone or with a keyboard; illustrated cartoon look.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hoppel">
+<meta name="theme-color" content="#5b3a24">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{color-scheme:light;position:fixed;inset:0;background:#5b3a24;color:#3a2415;
+  font:600 17px/1.35 ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",Nunito,system-ui,sans-serif;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+canvas{position:absolute;left:0;top:0;display:block}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:4px solid #fff;outline-offset:2px}
+#hud{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:14px;pointer-events:none;
+  padding:max(10px,env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 0 max(14px,env(safe-area-inset-left,0px))}
+#hud .tag{display:flex;align-items:center;gap:4px;background:#fff8e7e6;border-radius:18px;height:36px;padding:0 11px}
+#hud svg{width:22px;height:22px;display:block}
+#hud .off{opacity:.25}
+#count{font-variant-numeric:tabular-nums;min-width:1.4em}
+#hud button{pointer-events:auto;width:44px;height:44px;border-radius:22px;background:#fff8e7e6;display:grid;place-items:center}
+#hud #pause{margin-left:auto}
+#pads{position:absolute;inset:0;pointer-events:none}
+.pad{position:absolute;border-radius:50%;background:#fff8e766;border:3px solid #fff8e7b3;display:grid;place-items:center}
+.pad svg{width:46%;height:46%;fill:#fff}
+.pad.on{background:#fff8e7cc}.pad.on svg{fill:#5b3a24}
+#soil{position:absolute;left:0;right:0;bottom:0;display:none;background:#5b3a24}
+#soil svg{position:absolute;inset:0;width:100%;height:100%}
+.portrait #soil{display:block}
+.screen{position:absolute;inset:0;display:none;overflow:auto;touch-action:pan-y;
+  padding:max(14px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.screen.show{display:flex}
+#title{flex-direction:column;justify-content:space-between;align-items:center;text-align:center}
+h1{margin:0;font-size:clamp(38px,8vmin + 12px,68px);line-height:1;font-weight:900;color:#fff8e7;
+  text-shadow:0 3px 0 #7a4a26,0 6px 0 #0003}
+h2{margin:0 0 4px;font-size:32px;line-height:1.05;font-weight:900}
+#title p{margin:8px 0 0;color:#3a2415;background:#fff8e7d9;border-radius:14px;padding:4px 14px;display:inline-block}
+#levels{display:flex;gap:12px;width:100%;max-width:640px;justify-content:center}
+#levels button{flex:1 1 0;min-width:0;min-height:98px;border-radius:20px;color:#fff;padding:10px 6px;
+  box-shadow:0 5px 0 #0004;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-shadow:0 1px 2px #0006}
+#levels button:active,.go:active{transform:translateY(3px)}
+#levels b{font-size:clamp(14px,4vw,18px);line-height:1.1;hyphens:auto;overflow-wrap:anywhere}
+#levels button:disabled{filter:saturate(.25) brightness(.8);cursor:default}
+#levels small{font-size:14px}
+.sticks{display:flex;gap:2px;justify-content:center}.sticks svg{width:20px;height:20px}.sticks .off{opacity:.3;filter:grayscale(1)}
+#panel{background:#2a180d99;align-items:center;justify-content:center}
+#card{background:#fff8e7;border-radius:26px;padding:20px 24px;width:100%;max-width:400px;text-align:center;box-shadow:0 8px 0 #0004;margin:auto}
+#card p{margin:6px 0 14px}
+#card .sticks svg{width:48px;height:48px}
+.row{display:flex;gap:10px;margin-top:10px}
+.go{flex:1;min-height:52px;border-radius:18px;background:#e8751a;color:#fff;font-size:18px;box-shadow:0 4px 0 #a94c08}
+.go.quiet{background:#e9dcc0;color:#3a2415;box-shadow:0 4px 0 #c4b18a}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="soil"><svg preserveAspectRatio="none" viewBox="0 0 100 10"><rect width="100" height=".6" fill="#7cb342"/></svg></div>
+<div id="pads" aria-hidden="true">
+  <div class="pad" id="pl"><svg viewBox="0 0 24 24"><path d="M17 3 5 12l12 9z"/></svg></div>
+  <div class="pad" id="pr"><svg viewBox="0 0 24 24"><path d="M7 3l12 9L7 21z"/></svg></div>
+  <div class="pad" id="pa"><svg viewBox="0 0 24 24"><path d="M2 4l9 8-9 8zM12 4l10 8-10 8z"/></svg></div>
+  <div class="pad" id="pj"><svg viewBox="0 0 24 24"><path d="M12 2 3 13h5.5v8h7v-8H21z"/></svg></div>
+</div>
+<div id="hud">
+  <div class="tag" id="hearts" role="img" aria-label="Herzen"></div>
+  <div class="tag"><span id="carrotIcon"></span><span id="count">0</span></div>
+  <div class="tag" id="found" role="img" aria-label="Knabberstangen"></div>
+  <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" fill="#5b3a24"><rect x="5" y="4" width="5" height="16" rx="2"/><rect x="14" y="4" width="5" height="16" rx="2"/></svg></button>
+</div>
+<div class="screen show" id="title">
+  <div><h1>Hoppels Futtersuche</h1><p>Such dir einen Weg aus. In jedem sind drei Knabberstangen versteckt.</p></div>
+  <div id="levels"></div>
+</div>
+<div class="screen" id="panel"><div id="card">
+  <h2 id="ptitle"></h2><p id="ptext"></p><div class="sticks" id="psticks"></div>
+  <div class="row"><button class="go quiet" id="pmenu">Übersicht</button><button class="go" id="pgo"></button></div>
+  <div class="row"><button class="go quiet" id="psound"></button><button class="go quiet" id="pagain">Neu starten</button></div>
+</div></div>
+<script src="game.js"></script>
+<script>
+// Offline start, only on the game's own address (not inside Claude's viewer or from a file).
+if ('serviceWorker' in navigator && self === top && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
