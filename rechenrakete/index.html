@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Rechenrakete</title>
+<meta name="description" content="Einmaleins und Teilen üben: Jede richtige Antwort bringt die Rakete höher. Schlag deinen eigenen Rekord!">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rakete">
+<meta name="theme-color" content="#4aa8e8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+:root{--ink:#17304f;--key:#e3effb;--red:#e0353a;--soft:#5b7290;--gold:#ffc83d}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;color-scheme:light;background:#fff;color:var(--ink);touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  font:600 17px/1.35 ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",Nunito,system-ui,sans-serif;display:grid;grid-template-rows:minmax(0,1fr) auto}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid #0a5cff;outline-offset:2px}
+#stage{position:relative;overflow:hidden;background:#7cc6f2}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#stage header{position:absolute;left:0;right:0;top:0;display:flex;align-items:flex-start;gap:10px;
+  padding:max(12px,env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 0 max(14px,env(safe-area-inset-left,0px))}
+.round{width:44px;height:44px;flex:none;border-radius:22px;background:#ffffffd9;display:grid;place-items:center}
+.round svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#read{flex:1;color:#fff;text-shadow:0 1px 3px #0b254580;font-variant-numeric:tabular-nums}
+#height{display:block;font-size:34px;line-height:1.05;font-weight:900}
+h1{margin:0;flex:1;font-size:clamp(34px,9vmin,54px);line-height:1;font-weight:900;color:#fff;text-shadow:0 3px 0 #1d6fae}
+#fuel{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:calc(max(12px,env(safe-area-inset-top,0px)) + 56px);bottom:16px;width:22px;border-radius:12px;background:#ffffff66;border:3px solid #fff;overflow:hidden}
+#fuel i{position:absolute;left:0;right:0;bottom:0;background:var(--gold)}
+#fuel.low i{background:var(--red)}
+#panel{padding:14px max(16px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;justify-content:center;background:#fff;overflow-y:auto}
+#panel section{width:100%;max-width:520px;margin:0 auto;display:none}
+body[data-view=home] #home,body[data-view=play] #play,body[data-view=end] #end{display:block}
+body:not([data-view=home]) h1,body[data-view=home] #read,body:not([data-view=play]) #fuel,body[data-view=home] #quit{display:none}
+#cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#cats button{background:var(--key);border-radius:18px;padding:10px 4px;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15}
+#cats b{font-size:26px;line-height:1;font-weight:900;white-space:nowrap}
+#cats small{font-size:14px;color:var(--soft)}
+#cats [aria-pressed=true]{background:var(--ink);color:#fff}#cats [aria-pressed=true] small{color:#c9dcf2}
+#cats span{font-size:clamp(14px,3.9vw,16px)}
+label{display:flex;justify-content:space-between;align-items:baseline;margin:16px 0 0}
+label output{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums}
+#range{-webkit-appearance:none;appearance:none;display:block;width:100%;height:44px;margin:0;background:none;touch-action:none}
+#range::-webkit-slider-runnable-track{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--red) var(--at),var(--key) var(--at))}
+#range::-moz-range-track{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--red) var(--at),var(--key) var(--at))}
+#range::-webkit-slider-thumb{-webkit-appearance:none;width:36px;height:36px;margin-top:-11px;border-radius:50%;background:#fff;border:7px solid var(--red);box-shadow:0 2px 6px #17304f55}
+#range::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:7px solid var(--red)}
+#hint{margin:0 0 12px;font-size:15px;color:var(--soft);font-weight:500}
+.go{width:100%;min-height:58px;border-radius:20px;background:var(--red);color:#fff;font-size:22px;font-weight:900;box-shadow:0 5px 0 #a11d24}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #a11d24}
+.quiet{background:var(--key);color:var(--ink);box-shadow:0 5px 0 #bdd2e8}.quiet:active{box-shadow:0 2px 0 #bdd2e8}
+#task{display:flex;justify-content:center;align-items:center;gap:12px;font-size:clamp(38px,11vmin,52px);line-height:1;font-weight:900;margin:2px 0 12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#answer{min-width:2.3em;height:1.35em;padding:0 .2em;border-radius:16px;border:3px solid var(--ink);display:grid;place-items:center}
+#answer.right{background:#d8f3d0;border-color:#2f8f2a}#answer.wrong{background:#ffe1d6;border-color:var(--red);color:var(--red)}
+#keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#keys button{background:var(--key);border-radius:16px;min-height:clamp(46px,7.4vh,62px);font-size:27px;font-weight:800}
+#keys button:active{background:#bcd8f4}
+#keys [data-k=del],#keys [data-k=clear]{font-size:18px;color:var(--soft)}
+h2{margin:0;font-size:30px;line-height:1.1;font-weight:900}
+h3{margin:0 0 6px;font-size:17px}
+#end p{margin:6px 0 10px}
+#miss{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 14px;padding:0;list-style:none;font-variant-numeric:tabular-nums}
+#miss li{background:#fff0c9;border-radius:11px;padding:5px 11px;font-size:18px;white-space:nowrap}
+.row{display:grid;grid-template-columns:1fr 1.5fr;gap:10px;padding-bottom:5px}.row .go{font-size:19px}
+@media(orientation:landscape) and (min-width:560px){
+  body{grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(330px,1fr)}
+  #panel{padding-left:20px}
+}
+@media(orientation:landscape) and (max-height:440px){
+  #cats button{min-height:82px;padding:6px 4px}label{margin-top:8px}#hint{margin-bottom:8px;font-size:14px}.go{min-height:50px}
+  #task{margin-bottom:9px}#keys button{min-height:50px}#keys{gap:7px}
+}
+</style>
+</head>
+<body data-view="home">
+<div id="stage">
+  <canvas id="sky" role="img" aria-label="Eine Rakete fliegt durch den Himmel"></canvas>
+  <header>
+    <button class="round" id="quit" aria-label="Zurück zur Auswahl"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <h1>Rechen&shy;rakete</h1>
+    <div id="read"><span id="height">0 km</span><span id="record"></span></div>
+    <button class="round" id="sound" aria-label="Ton"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path id="waves" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+  </header>
+  <div id="fuel" role="img" aria-label="Tank"><i></i></div>
+</div>
+<div id="panel">
+  <section id="home">
+    <div id="cats"></div>
+    <label for="range"><span>Zahlen bis</span><output id="max" for="range">10</output></label>
+    <input id="range" type="range" min="5" max="25" step="1" value="10">
+    <p id="hint"></p>
+    <button class="go" id="start">Start</button>
+  </section>
+  <section id="play">
+    <div id="task" aria-live="polite"><span id="question"></span><span>=</span><span id="answer"></span></div>
+    <div id="keys"></div>
+  </section>
+  <section id="end">
+    <h2 id="etitle"></h2><p id="etext"></p><h3 id="ehead">Zum Merken</h3><ul id="miss"></ul>
+    <div class="row"><button class="go quiet" id="back">Auswahl</button><button class="go" id="again">Nochmal!</button></div>
+  </section>
+</div>
+<script src="game.js"></script>
+<script>
+// Start without internet, only on the game's own address (not from a file).
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
