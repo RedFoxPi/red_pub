@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Hoppels Futtersuche</title>
-<meta name="claude:search" content="A side-scrolling jump and run game in German, in the spirit of classic platformers. A rabbit hops on all fours through a meadow, an autumn forest and a moonlit vegetable garden, collects carrots, nibble sticks and lettuce, and dodges hedgehogs, foxes, crows and moles. Played with touch buttons on a phone or with a keyboard; illustrated cartoon look.">
+<meta name="claude:search" content="A side-scrolling jump and run game in German, in the spirit of classic platformers. A rabbit hops on all fours through a meadow, an autumn forest and a moonlit vegetable garden, collects carrots, nibble sticks and lettuce, and dodges hedgehogs, foxes, crows and moles. After each level the hutch is cleaned in a short timed round. Played with touch buttons on a phone or with a keyboard; illustrated cartoon look.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -27,6 +27,10 @@ button:focus-visible{outline:4px solid #fff;outline-offset:2px}
 #hud .tag{display:flex;align-items:center;gap:4px;background:#fff8e7e6;border-radius:18px;height:36px;padding:0 11px}
 #hud svg{width:22px;height:22px;display:block}
 #hud .off{opacity:.25}
+#clock,#tasks{display:none!important;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stall #clock,.stall #tasks{display:flex!important}.stall #hud .way{display:none}
+#tasks{gap:9px!important}#tasks span{display:flex;align-items:center;gap:3px}#tasks .done{color:#3f7d1c}
+#clock.hurry{background:#ffd3c4!important}
 #count{font-variant-numeric:tabular-nums;min-width:1.4em}
 #hud button{pointer-events:auto;width:44px;height:44px;border-radius:22px;background:#fff8e7e6;display:grid;place-items:center}
 #hud #pause{margin-left:auto}
@@ -45,6 +49,7 @@ h1{margin:0;font-size:clamp(38px,8vmin + 12px,68px);line-height:1;font-weight:90
   text-shadow:0 3px 0 #7a4a26,0 6px 0 #0003}
 h2{margin:0 0 4px;font-size:32px;line-height:1.05;font-weight:900}
 #title p{margin:8px 0 0;color:#3a2415;background:#fff8e7d9;border-radius:14px;padding:4px 14px;display:inline-block}
+#clean{margin-top:10px;padding:0 26px;min-height:46px}
 #levels{display:flex;gap:12px;width:100%;max-width:640px;justify-content:center}
 #levels button{flex:1 1 0;min-width:0;min-height:98px;border-radius:20px;color:#fff;padding:10px 6px;
   box-shadow:0 5px 0 #0004;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-shadow:0 1px 2px #0006}
@@ -72,13 +77,14 @@ h2{margin:0 0 4px;font-size:32px;line-height:1.05;font-weight:900}
   <div class="pad" id="pj"><svg viewBox="0 0 24 24"><path d="M12 2 3 13h5.5v8h7v-8H21z"/></svg></div>
 </div>
 <div id="hud">
-  <div class="tag" id="hearts" role="img" aria-label="Herzen"></div>
-  <div class="tag"><span id="carrotIcon"></span><span id="count">0</span></div>
-  <div class="tag" id="found" role="img" aria-label="Knabberstangen"></div>
+  <div class="tag way" id="hearts" role="img" aria-label="Herzen"></div>
+  <div class="tag way"><span id="carrotIcon"></span><span id="count">0</span></div>
+  <div class="tag way" id="found" role="img" aria-label="Knabberstangen"></div>
+  <div class="tag" id="clock"></div><div class="tag" id="tasks"></div>
   <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24" fill="#5b3a24"><rect x="5" y="4" width="5" height="16" rx="2"/><rect x="14" y="4" width="5" height="16" rx="2"/></svg></button>
 </div>
 <div class="screen show" id="title">
-  <div><h1>Hoppels Futtersuche</h1><p>Such dir einen Weg aus. In jedem sind drei Knabberstangen versteckt.</p></div>
+  <div><h1>Hoppels Futtersuche</h1><p>Such dir einen Weg aus. In jedem sind drei Knabberstangen versteckt.</p><br><button id="clean" class="go">Stallputz</button></div>
   <div id="levels"></div>
 </div>
 <div class="screen" id="panel"><div id="card">

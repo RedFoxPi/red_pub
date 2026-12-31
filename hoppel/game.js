@@ -256,12 +256,15 @@ const sfx = {
   stomp: () => tone(420, 120, .16, .15, 'square'), hurt: () => tone(380, 110, .3, .14, 'sawtooth'),
   break: () => { tone(170, 60, .16, .16, 'square'); tone(110, 50, .2, .14); }, water: () => tone(600, 90, .35, .12, 'sine'),
   flag: () => [523, 784].forEach((f, i) => tone(f, f, .2, .12, 'triangle', i * .12)), bau: () => tone(400, 90, .4, .12, 'sine'),
+  sweep: n => tone(300 + 90 * n, 700 + 120 * n, .13, .12, 'square'), straw: () => tone(1500, 900, .04, .035, 'triangle'),
+  pump: n => { tone(180, 420, .16, .14, 'sine'); tone(500 + n * 150, 800 + n * 150, .14, .1, 'sine', .12); }, plop: () => tone(520, 170, .11, .13, 'sine'), tick: () => tone(990, 990, .05, .07, 'square'),
   win: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, f, .22, .13, 'triangle', i * .12)),
 };
 // Eight bars per place, in eighths: steps of a scale, or . for a rest.
 const TUNES = {
   meadow: { root: 392, beat: .19, scale: [0, 2, 4, 7, 9], tune: '0.2.4.2. 3.2.1... 0.2.4.5. 4...3... 5.4.3.2. 4.3.2.1. 0.1.2.1. 0.......', bass: [0, 7, 0, 5, 9, 5, 7, 0] },
   autumn: { root: 330, beat: .21, scale: [0, 3, 5, 7, 10], tune: '0..12.3. 2.1.0... 3..43.2. 3....... 4..54.3. 2..32.1. 0.2.1.0. 0.......', bass: [0, 5, 0, 7, 3, 5, 7, 0] },
+  stall: { root: 392, beat: .14, scale: [0, 2, 4, 7, 9], tune: '0.0.2.3. 4.3.2... 1.1.3.4. 5.4.3... 5.5.4.3. 4.4.3.2. 3.2.1.2. 0...0...', bass: [0, 0, 5, 5, 0, 9, 7, 0] },
   night: { root: 294, beat: .24, scale: [0, 2, 3, 7, 9], tune: '4...3... 2...3... 1...2... 0....... 5...4... 3...2... 1.2.1... 0.......', bass: [0, 5, 7, 0, 3, 5, 7, 0] },
 };
 function playTune(theme) {
@@ -284,6 +287,7 @@ const canvas = $('view'), c = canvas.getContext('2d');
 let view = { w: 640, h: 300, scale: 1 }, mode = 'title', world, rabbit, time = 0, level = 0;
 let hearts, carrots, sticks, safe, start, hurtTime, bubble, travel, ending, particles, camera, gait, idle, shake;
 const best = load('best', {}); // sticks found per level
+const brooms = load('brooms', {}); // golden brooms per level
 const input = { x: 0, jump: false, jumpPressed: false, dashPressed: false };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -326,11 +330,12 @@ function collect(item) {
 
 function update(dt) {
   time += dt;
-  for (const q of particles) { q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 260 * dt; }
+  for (const q of particles) { q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; if (!q.text) q.vy += 260 * dt; }
   particles = particles.filter(q => q.age < q.life);
   hurtTime -= dt; shake -= dt; rabbit.power -= dt;
   if (bubble && (bubble.time -= dt) <= 0) bubble = null;
   for (const i of world.items) if (i.squash > 0) i.squash -= dt;
+  if (world.stall) { updateStall(dt); return; }
   updateEnemies(dt);
 
   if (travel) { // through a burrow
@@ -373,9 +378,8 @@ function update(dt) {
     const ty = Math.round(rabbit.y / T), tx = Math.floor(rabbit.x / T);
     if ([-1, 0, 1].every(d => tileAt(world, tx + d, ty) === '#' && tileAt(world, tx + d, ty - 1) !== '^')) safe = { x: rabbit.x, y: rabbit.y };
   }
-  const moving = Math.abs(rabbit.vx) > 12;
-  gait = rabbit.ground && moving ? gait + dt * (3.2 + Math.abs(rabbit.vx) / 60) : rabbit.ground ? 0 : gait;
-  idle = rabbit.ground && !moving && !input.x ? idle + dt : 0;
+  pose(dt);
+
 
   for (const i of world.items) {
     if (i.taken) continue;
@@ -385,6 +389,13 @@ function update(dt) {
     if (i.type === 'sign' && dx < 70 && dy < 60) bubble = { text: i.text, time: .15, x: i.x, y: i.y - 40 };
     if (i.type === 'ziel' && dx < 24 && dy < 50 && rabbit.ground) { ending = .01; sfx.win(); }
   }
+}
+
+/** Which part of a hop to show, and for how long the rabbit has been sitting. */
+function pose(dt) {
+  const moving = Math.abs(rabbit.vx) > 12;
+  gait = rabbit.ground && moving ? gait + dt * (3.2 + Math.abs(rabbit.vx) / 60) : rabbit.ground ? 0 : gait;
+  idle = rabbit.ground && !moving && !input.x ? idle + dt : 0;
 }
 
 function breakSoil(tx) {
@@ -418,6 +429,97 @@ function updateEnemies(dt) {
       } else if (rabbit.dash <= 0) lose(Math.sign(rabbit.x - e.x) || 1);
     }
   }
+}
+
+// ---------------------------------------------------------------- Stallputz: cleaning the hutch after a level
+
+const FLOOR = HEIGHT - 3 * T, SHELF = FLOOR - 3 * T, CEILING = HEIGHT - 9 * T, STALL = 18, PUMP = 15.7 * T;
+
+function beginStall(index) {
+  const carrotShare = world && !world.stall && world.total ? carrots / world.total : .5; // well-fed friends drop more
+  begin(index);
+  const b = new Builder(); b.ground(STALL, 3);
+  for (let up = 0; up < ROWS; up++) { b.tile(0, up, '#'); b.tile(STALL - 1, up, '#'); }
+  for (let x = 0; x < STALL; x++) for (let up = 9; up < ROWS; up++) b.tile(x, up, '#');
+  for (const x of [5, 6, 7, 10, 11, 12]) b.tile(x, 5, '=');
+  const piles = [[2.2], [3.4], [6, 1], [7.2], [9], [10.4], [11.6, 1], [13.2], [5], [12], [7.4, 1], [8.2]].slice(0, 8 + 2 * index);
+  const mate = (coat, x, shelf, from, to, wait) => ({ coat, x: x * T, y: shelf ? SHELF : FLOOR, from: from * T, to: to * T, goal: x * T, dir: -1, wait, hop: 0, plop: wait + 4, stretch: 0 });
+  world = { index, theme: LEVELS[index].theme, cols: b.cols, width: STALL, items: [], platforms: [], enemies: [], areas: [{ x0: -56, x1: STALL * T + 16 }],
+    stall: { left: 45 + 5 * index, limit: 45 + 5 * index, started: false, over: 0, water: 0, combo: 0, swept: 0, last: -9, first: piles.length,
+      pause: 8 - 2 * index * .5 - 3 * carrotShare, pumped: 0,
+      piles: piles.map(([x, shelf]) => ({ x: x * T, y: shelf ? SHELF : FLOOR, fly: 0 })),
+      bales: [[3.5, 1, 5], [9, 6, 11], [14, 12, 16]].map(([x, from, to]) => ({ x: x * T, y: FLOOR - 77, from, to, done: false })),
+      straw: Array(STALL).fill(0), // for each piece of the floor: 0 bare, 1 loose straw, 2 spread
+      mates: [mate(1, 10.8, false, 2, 14, 1), mate(2, 6.4, true, 5.5, 7.6, 2.5), mate(3, 11.5, true, 10.5, 12.6, 4)].slice(0, index ? 3 : 2) } };
+  rabbit = newRabbit(1.9 * T, FLOOR); safe = start = { x: rabbit.x, y: FLOOR }; camera = null; noteIndex = 0;
+  bubble = { text: 'Stallputz! ▶▶ fegt Häufchen raus, Strohballen anspringen, auf die Pumpe hüpfen!', time: 6 }; showHud();
+}
+
+const strawDone = s => s.straw.filter(v => v === 2).length / (STALL - 2);
+const dirt = s => s.piles.filter(p => !p.fly).length;
+function countBrooms(s) {
+  if (dirt(s) <= 1 && s.water >= 3 && strawDone(s) === 1) return 3;
+  const share = .4 * Math.max(0, 1 - dirt(s) / s.first) + .2 * s.water / 3 + .4 * strawDone(s);
+  return share >= .7 ? 2 : share >= .35 ? 1 : 0;
+}
+const say = (text, x, y, color = '#fff8e7') => particles.push({ text, x, y, vx: 0, vy: -38, life: 1, age: 0, size: 15, color });
+
+function updateStall(dt) {
+  const s = world.stall, p = rabbit;
+  if (s.over) {
+    s.over += dt;
+    if (p.ground && s.over < 2) { p.vy = -330; p.ground = false; }
+    moveRabbit(world, p, { x: 0, jump: true }, time, dt, []);
+    if (s.brooms && Math.random() < .12) puff(p.x + (Math.random() - .5) * 200, p.y - 50 - Math.random() * 60, ['#ffd76a', '#ff9b3d', '#9ccc65', '#ff7aa2'][Math.random() * 4 | 0], 3, 60);
+    for (const m of s.mates) m.stretch = 0;
+    if (s.over > 2.6) finishStall();
+    return;
+  }
+  if (input.x || input.jumpPressed || input.dashPressed) s.started = true;
+  const events = [];
+  moveRabbit(world, p, input, time, dt, events);
+  input.jumpPressed = input.dashPressed = false;
+  for (const e of events) { sfx[e]?.(); if (e === 'land' || e === 'jump') puff(p.x, p.y, '#ffffff88', 3, 30, 3); }
+  pose(dt);
+  let changed = false;
+
+  for (const q of s.piles) {
+    if (q.fly) { q.fly += dt / .7; continue; }
+    if (p.dash > 0 && Math.abs(q.x - p.x) < 30 && Math.abs(q.y - p.y) < 18) { // kicked out of the door with the hind legs
+      q.fly = .001; s.combo = time - s.last < 1.1 ? s.combo + 1 : 1; s.last = time; s.swept++; changed = true;
+      sfx.sweep(Math.min(6, s.combo)); puff(q.x, q.y - 6, '#c9a27a', 7, 80);
+      if (s.combo > 1) say(s.combo + 'er-Schwung!', p.x, p.y - 44, '#ffe03b');
+    }
+  }
+  s.piles = s.piles.filter(q => q.fly < 1);
+  for (const b of s.bales) if (!b.done && Math.abs(b.x - p.x) < 38 && p.y - TALL < b.y && p.y > b.y - 36) {
+    b.done = true; for (let x = b.from; x <= b.to; x++) s.straw[x] = 1;
+    p.vy = Math.max(p.vy, 0); sfx.break(); puff(b.x, b.y - 16, '#f2cf5b', 34, 170, 5); changed = true; shake = .1;
+  }
+  const cell = Math.floor(p.x / T);
+  if (p.ground && p.y > SHELF + 40) for (const x of [Math.floor((p.x - HALF) / T), cell, Math.floor((p.x + HALF) / T)]) if (s.straw[x] === 1) { s.straw[x] = 2; sfx.straw(); puff((x + .5) * T, FLOOR - 3, '#f2cf5b', 4, 60, 3); changed = true; }
+  s.pumped -= dt;
+  if (p.vy > 40 && Math.abs(p.x - PUMP) < 24 && p.y > FLOOR - 32 && p.y < FLOOR - 14) {
+    p.vy = -400; p.bounced = true; p.airDash = true; s.pumped = .3;
+    if (s.water < 3) { s.water++; changed = true; sfx.pump(s.water); puff(PUMP - 16, FLOOR - 12, '#8fd6f5', 10, 80, 3); if (s.water === 3) say('Voll!', PUMP - 10, FLOOR - 70, '#bfe6ff'); } else sfx.spring();
+  }
+  for (const m of s.mates) updateMate(s, m, dt);
+
+  if (s.started) { const before = Math.ceil(s.left); s.left -= dt; if (Math.ceil(s.left) !== before) { changed = true; if (before <= 6 && before > 1) sfx.tick(); } }
+  if (changed || s.plopped) { s.plopped = false; showHud(); }
+  if (s.left <= 0 || !dirt(s) && s.water >= 3 && strawDone(s) === 1) {
+    s.over = .01; s.brooms = countBrooms(s); s.full = s.left > 0; bubble = { text: s.brooms === 3 ? 'Blitzblank! Alle machen Freudensprünge!' : s.brooms ? 'Schon viel gemütlicher!' : 'Hoppla, keine Zeit mehr!', time: 3 };
+    sfx.win(); showHud();
+  }
+}
+function updateMate(s, m, dt) {
+  m.wait -= dt;
+  if (Math.abs(m.goal - m.x) > 3) { m.dir = Math.sign(m.goal - m.x); m.hop += dt * 8; m.stretch = .5 - .5 * Math.cos(m.hop); m.x += m.dir * 95 * m.stretch * dt; }
+  else { m.stretch = 0; m.hop = 0; if (m.wait <= 0) { m.goal = m.from + Math.random() * (m.to - m.from); m.wait = 2.5 + Math.random() * 3; } }
+  if (!s.started || (m.plop -= dt) > 0) return;
+  m.plop = s.pause * (.8 + .5 * Math.random()) * s.mates.length / 2;
+  if (dirt(s) >= 12) return;
+  s.piles.push({ x: Math.max(1.6 * T, Math.min(14.4 * T, m.x - m.dir * 16)), y: m.y, fly: 0 }); say('Plopp!', m.x, m.y - 36); sfx.plop(); s.plopped = true;
 }
 
 // ---------------------------------------------------------------- Drawing
@@ -601,6 +703,7 @@ const COATS = [
   { fur: '#a9794f', dark: '#855a37', light: '#caa07a', belly: '#f3e3cd' },
   { fur: '#e8e0d6', dark: '#c2b6a8', light: '#fff', belly: '#fff' },
   { fur: '#6e5a50', dark: '#524139', light: '#8d776b', belly: '#d9c9bd' },
+  { fur: '#d99a55', dark: '#b3763a', light: '#efc08a', belly: '#fff3df' },
 ];
 /**
  * A rabbit on all fours, looking to the right, with the ground at y 0. While it runs, "stretch" goes
@@ -724,6 +827,58 @@ function drawPlatforms() {
   }
 }
 
+function drawTuft(x, y, n, high) {
+  for (let i = 0; i < n; i++) { const a = hash(x + i * 7) * 2 - 1, u = hash(x * 3 + i); line(2, ['#d9a92e', '#f2cf5b', '#ffe28a'][i % 3], [x + (u - .5) * 28, y], [x + (u - .5) * 28 + a * 13, y - high * (.4 + .6 * hash(i + x))]); }
+}
+function drawPile(x, y) {
+  c.fillStyle = '#5a3a22'; oval(x - 6, y - 4, 5, 4.4); oval(x + 6, y - 4, 5, 4.4); oval(x, y - 9, 5, 4.4);
+  c.fillStyle = '#7d5433'; oval(x - 7, y - 5.4, 2, 1.5); oval(x + 5, y - 5.4, 2, 1.5); oval(x - 1, y - 10.4, 2, 1.5);
+}
+/** The hutch, cut open: behind it the landscape of the level. */
+function drawStall(th) {
+  const s = world.stall, W = STALL * T;
+  c.fillStyle = th.earth[1]; c.fillRect(-400, FLOOR + 6, W + 800, 500); c.fillStyle = th.grass; c.fillRect(-400, FLOOR + 2, W + 800, 9); c.fillStyle = th.dark; c.fillRect(-400, FLOOR + 11, W + 800, 4);
+  // Outside the door the heap grows
+  const heap = Math.min(16, 3 + s.swept * .9); c.fillStyle = '#5a3a22'; oval(-28, FLOOR + 5 - heap * .5, 12 + heap, heap); c.fillStyle = '#7d5433'; oval(-32, FLOOR + 2 - heap, 9 + heap * .4, heap * .4);
+  // Roof and back wall
+  shape3('#a83c27', [-34, CEILING + 6], [W / 2, CEILING - 128], [W + 34, CEILING + 6]); shape3('#c94f33', [-18, CEILING - 4], [W / 2, CEILING - 122], [W + 18, CEILING - 4]);
+  for (let y = CEILING, i = 0; y < FLOOR; y += 24, i++) { c.fillStyle = i % 2 ? '#c08a56' : '#c9945f'; c.fillRect(0, y, W, 24); c.fillStyle = '#00000014'; c.fillRect(0, y + 22, W, 2); c.fillRect(((i * 197) % 480) + 40, y, 2, 24); }
+  // Window with the sky of the level
+  const wx = 9 * T, wy = CEILING + 62; c.fillStyle = '#7a4d2a'; c.beginPath(); c.roundRect(wx - 34, wy - 26, 68, 52, 6); c.fill(); c.fillStyle = th.sky[0]; c.fillRect(wx - 28, wy - 20, 56, 40);
+  c.fillStyle = th.orb; oval(wx + 13, wy - 7, 7, 7); c.fillStyle = th.hills[1]; oval(wx - 8, wy + 20, 24, 10); c.fillStyle = '#7a4d2a'; c.fillRect(wx - 2, wy - 22, 4, 44); c.fillRect(wx - 30, wy - 2, 60, 4); c.fillRect(wx - 28, wy + 20, 56, 12);
+  // Walls and beam, door on the left
+  c.fillStyle = '#8b5a33'; c.fillRect(0, CEILING, T, FLOOR - CEILING); c.fillRect(W - T, CEILING, T, FLOOR - CEILING); c.fillRect(-10, CEILING - 6, W + 20, 16);
+  c.fillStyle = '#a8713f'; c.fillRect(3, CEILING + 10, 7, FLOOR - CEILING - 10); c.fillRect(W - T + 3, CEILING + 10, 7, FLOOR - CEILING - 10); c.fillRect(-10, CEILING - 6, W + 20, 5);
+  c.save(); c.beginPath(); c.roundRect(-1, FLOOR - 46, T + 2, 46, [14, 14, 0, 0]); c.clip(); c.fillStyle = th.sky[1]; c.fillRect(-1, FLOOR - 46, T + 2, 46); c.fillStyle = th.hills[1]; oval(26, FLOOR - 4, 24, 22); c.fillStyle = th.hills[2]; oval(4, FLOOR, 22, 16); c.fillStyle = th.grass; c.fillRect(-1, FLOOR - 6, T + 2, 6); c.restore();
+  // Water bottle and pump
+  const bx = 14.9 * T, by = FLOOR - 118; line(4, '#8a949c', [bx, by + 46], [bx, by + 58], [bx - 9, by + 66]);
+  c.fillStyle = '#e8f6fb99'; c.beginPath(); c.roundRect(bx - 13, by - 6, 26, 52, 8); c.fill(); const h = 44 * s.water / 3; if (h) { c.fillStyle = '#4db6e2'; c.beginPath(); c.roundRect(bx - 11, by + 44 - h, 22, h, 5); c.fill(); }
+  line(2, '#ffffffb0', [bx - 7, by + 2], [bx - 7, by + 34]); c.fillStyle = '#3d7bb0'; c.fillRect(bx - 9, by - 12, 18, 8);
+  const down = s.pumped > 0 ? 9 : 0; line(6, '#5f6d78', [PUMP, FLOOR], [PUMP, FLOOR - 16 + down]); c.fillStyle = '#7b8a96'; c.beginPath(); c.roundRect(PUMP - 13, FLOOR - 11, 26, 11, 4); c.fill(); line(5, '#7b8a96', [PUMP - 10, FLOOR - 7], [PUMP - 21, FLOOR - 7], [PUMP - 21, FLOOR - 2]);
+  c.fillStyle = s.water < 3 ? '#e5484d' : '#7cb342'; c.beginPath(); c.roundRect(PUMP - 17, FLOOR - 24 + down, 34, 9, 4.5); c.fill(); c.fillStyle = '#ffffff55'; c.fillRect(PUMP - 12, FLOOR - 22.5 + down, 20, 2.5);
+  // Floor, straw and shelves
+  c.fillStyle = '#7a4d2a'; c.fillRect(0, FLOOR, W, 13); c.fillStyle = '#99663b'; c.fillRect(0, FLOOR, W, 5);
+  for (let x = 1; x < STALL - 1; x++) {
+    if (s.straw[x] === 2) { c.fillStyle = '#e3b63c'; c.fillRect(x * T - .5, FLOOR - 4, T + 1, 9); drawTuft(x * T + 16, FLOOR + 1, 9, 13); }
+    else if (s.straw[x] === 1) { c.fillStyle = '#e3b63c'; oval(x * T + 16, FLOOR - 4, 11, 7); drawTuft(x * T + 16, FLOOR, 12, 24); }
+    else { c.fillStyle = '#5c3a2055'; oval(x * T + 8 + 16 * hash(x), FLOOR + 3, 9, 2); }
+  }
+  for (const x of [5, 10]) { c.fillStyle = '#7a4d2a'; c.beginPath(); c.roundRect(x * T, SHELF, 3 * T, 12, 5); c.fill(); c.fillStyle = '#b98251'; c.fillRect(x * T + 3, SHELF + 1, 3 * T - 6, 4); line(4, '#7a4d2a', [x * T + 12, SHELF + 24], [x * T + 12, SHELF + 8], [x * T + 26, SHELF + 11]); line(4, '#7a4d2a', [x * T + 84, SHELF + 24], [x * T + 84, SHELF + 8], [x * T + 70, SHELF + 11]); }
+  for (const b of s.bales) {
+    line(2.5, '#8a6a3a', [b.x, CEILING + 8], [b.x, b.done ? CEILING + 34 : b.y - 34]); if (b.done) continue;
+    c.save(); c.translate(b.x, CEILING + 8); c.rotate(calm ? 0 : Math.sin(time * 1.7 + b.x) * .05); const y = b.y - CEILING - 8;
+    c.fillStyle = '#d9a92e'; c.beginPath(); c.roundRect(-27, y - 34, 54, 34, 6); c.fill(); c.fillStyle = '#f2cf5b'; c.beginPath(); c.roundRect(-25, y - 33, 50, 14, 5); c.fill();
+    for (let i = 0; i < 12; i++) line(1.4, i % 2 ? '#b98a1e' : '#ffe28a', [-22 + i * 3.7, y - 28 + 20 * hash(i)], [-17 + i * 3.7, y - 26 + 20 * hash(i)]);
+    line(2.5, '#a3472f', [-13, y - 34], [-13, y]); line(2.5, '#a3472f', [13, y - 34], [13, y]); c.restore();
+  }
+  for (const m of s.mates) {
+    c.save(); c.translate(m.x, m.y); let up = 7 * Math.max(0, Math.sin(m.hop - .35)), turn = 0;
+    if (s.over && s.brooms) { const q = (s.over * 1.5 + m.coat * .3) % 1; up = 34 * 4 * q * (1 - q); turn = Math.sin(q * 2 * Math.PI) * .7; } // a leap of joy
+    c.fillStyle = '#0002'; oval(0, 1, 17, 2.5); c.translate(0, -up); c.scale(m.dir * .8, .8); drawRabbit({ stretch: s.over && s.brooms ? .8 : m.stretch, coat: m.coat, tilt: turn, ears: m.stretch * .6, nose: Math.sin(time * 18 + m.coat) * .6, blink: (time + m.coat) % 3.4 < .12 }); c.restore();
+  }
+  for (const q of s.piles) { if (!q.fly) drawPile(q.x, q.y); else { const k = q.fly; drawPile(q.x + (-24 - q.x) * k, q.y + (FLOOR - q.y) * k - 120 * k * (1 - k) * (.5 + q.x / 400)); } }
+}
+
 function drawBubble() {
   if (!bubble) return;
   c.font = '700 13px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif'; c.textAlign = 'center';
@@ -747,12 +902,13 @@ function draw() {
   const k = view.scale, jolt = shake > 0 && !calm ? Math.sin(time * 70) * shake * 14 : 0;
   c.setTransform(k, 0, 0, k, -Math.round(camera.x * k + jolt), -Math.round(camera.y * k));
   if (area.cave) { c.fillStyle = '#4a2f1d'; c.fillRect(area.x0 + T, HEIGHT - 9 * T, area.x1 - area.x0 - 2 * T, 6 * T); c.fillStyle = '#5d3d27'; for (let i = 0; i < 26; i++) oval(area.x0 + T + 20 + hash(i) * (area.x1 - area.x0 - 2 * T - 40), HEIGHT - 8.7 * T + hash(i + 9) * 5.3 * T, 7, 4); }
-  drawTiles(th, area); drawItems(false); drawPlatforms();
+  if (world.stall) drawStall(th); else drawTiles(th, area);
+  drawItems(false); drawPlatforms();
   world.enemies.forEach(drawEnemy); drawItems(true); drawHero();
-  for (const q of particles) { c.globalAlpha = 1 - q.age / q.life; c.fillStyle = q.color; oval(q.x, q.y, q.size, q.size); } c.globalAlpha = 1;
+  for (const q of particles) { c.globalAlpha = 1 - q.age / q.life; c.fillStyle = q.color; if (q.text) { c.font = `800 ${q.size}px ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif`; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = '#3a2415'; c.strokeText(q.text, q.x, q.y); c.fillText(q.text, q.x, q.y); } else oval(q.x, q.y, q.size, q.size); } c.globalAlpha = 1;
   c.setTransform(k, 0, 0, k, 0, 0);
-  if (world.theme === 'autumn' && !area.cave && !calm) for (let i = 0; i < 12; i++) { const x = ((hash(i) * 900 - camera.x * .8 + Math.sin(time + i) * 20) % (view.w + 40) + view.w + 40) % (view.w + 40) - 20, y = (hash(i + 20) * 600 + time * (22 + i * 2)) % (view.h + 20) - 10; c.fillStyle = th.leaf[i & 1]; oval(x, y, 4, 2, time * 2 + i); }
-  if (world.theme === 'night' && !area.cave) for (let i = 0; i < 9; i++) { const x = ((hash(i) * 900 - camera.x * .9 + Math.sin(time * .7 + i) * 26) % view.w + view.w) % view.w, y = view.h * (.3 + .45 * hash(i + 3)) + Math.sin(time + i * 2) * 14; c.fillStyle = '#f7ff9a33'; oval(x, y, 6, 6); c.fillStyle = '#fbffcf'; oval(x, y, 1.7, 1.7); }
+  if (world.theme === 'autumn' && !area.cave && !world.stall && !calm) for (let i = 0; i < 12; i++) { const x = ((hash(i) * 900 - camera.x * .8 + Math.sin(time + i) * 20) % (view.w + 40) + view.w + 40) % (view.w + 40) - 20, y = (hash(i + 20) * 600 + time * (22 + i * 2)) % (view.h + 20) - 10; c.fillStyle = th.leaf[i & 1]; oval(x, y, 4, 2, time * 2 + i); }
+  if (world.theme === 'night' && !area.cave && !world.stall) for (let i = 0; i < 9; i++) { const x = ((hash(i) * 900 - camera.x * .9 + Math.sin(time * .7 + i) * 26) % view.w + view.w) % view.w, y = view.h * (.3 + .45 * hash(i + 3)) + Math.sin(time + i * 2) * 14; c.fillStyle = '#f7ff9a33'; oval(x, y, 6, 6); c.fillStyle = '#fbffcf'; oval(x, y, 1.7, 1.7); }
   drawBubble();
   if (travel) { const dark = 1 - Math.abs(travel.time - .35) / .35; c.fillStyle = `rgba(20,11,5,${Math.max(0, Math.min(1, dark * 1.4))})`; c.fillRect(0, 0, view.w, view.h); }
 }
@@ -763,9 +919,20 @@ const icon = (paint, color) => `<svg viewBox="0 0 24 24">${paint}</svg>`;
 const HEART = icon('<path fill="#e5484d" d="M12 21C3 14 2 10 2 7.5a5 5 0 0 1 10-1.5 5 5 0 0 1 10 1.5C22 10 21 14 12 21z"/>');
 const CARROT = icon('<path fill="#58a83a" d="M14 8l1-7 2 4 5-3-3 5 4 2-7 1z"/><path fill="#f57f17" d="M10 6c4-1 8 3 8 7-2 5-10 8-16 9 1-6 3-14 8-16z"/>');
 const STICK = icon('<g transform="rotate(35 12 12)"><path stroke="#d9b98a" stroke-width="2.6" d="M12 16v7"/><rect x="7.5" y="0" width="9" height="18" rx="4.5" fill="#b9762f"/><g fill="#ffe9a8"><circle cx="10.5" cy="4" r="1.2"/><circle cx="13.5" cy="11" r="1.2"/><circle cx="10.5" cy="14" r="1.2"/></g><g fill="#8bc34a"><circle cx="13.7" cy="6.5" r="1.2"/><circle cx="10.4" cy="9" r="1.2"/></g></g>');
+const BROOM = icon('<g transform="rotate(35 12 12)"><path stroke="#a86f3f" stroke-width="2.6" stroke-linecap="round" d="M12 1v11"/><path fill="#ffc52e" d="M8 12h8l3 11H5z"/><path fill="#e5484d" d="M7.6 13h8.8l.6 2.5H7z"/><path stroke="#d99a10" stroke-width="1.2" d="M9.5 17l-1 5M12 17v5M14.5 17l1 5"/></g>');
+const CLOCK = icon('<circle cx="12" cy="13" r="9" fill="#e8751a"/><circle cx="12" cy="13" r="6.5" fill="#fff"/><path stroke="#3a2415" stroke-width="2" stroke-linecap="round" fill="none" d="M12 9v4l3 2"/>');
+const PILE = icon('<g fill="#5a3a22"><ellipse cx="7" cy="16.5" rx="5" ry="4.5"/><ellipse cx="17" cy="16.5" rx="5" ry="4.5"/><ellipse cx="12" cy="9" rx="5" ry="4.5"/></g>');
+const STRAW = icon('<path stroke="#d9a92e" stroke-width="2.6" stroke-linecap="round" d="M12 21V4M9 21 4 7M15 21l5-14M10 21 8 5M14 21l2-16"/><path stroke="#a3472f" stroke-width="3" d="M8 16h8"/>');
+const DROP = icon('<path fill="#4db6e2" d="M12 2c4 6 7 9 7 13a7 7 0 0 1-14 0c0-4 3-7 7-13z"/>');
 const some = (svg, count) => [0, 1, 2].map(i => i < count ? svg : svg.replace('<svg', '<svg class="off"')).join('');
 
 function showHud() {
+  const s = world.stall; document.body.classList.toggle('stall', !!s);
+  if (s) {
+    $('clock').innerHTML = CLOCK + `<span>${Math.max(0, Math.ceil(s.left))}</span>`; $('clock').classList.toggle('hurry', s.left <= 10);
+    const task = (svg, text, done) => `<span class="${done ? 'done' : ''}">${svg}${done ? '✓' : text}</span>`;
+    $('tasks').innerHTML = task(PILE, dirt(s), !dirt(s)) + task(STRAW, Math.round(strawDone(s) * 100) + '%', strawDone(s) === 1) + task(DROP, s.water + '/3', s.water >= 3); return;
+  }
   $('hearts').innerHTML = some(HEART, hearts); $('hearts').ariaLabel = hearts + ' von 3 Herzen';
   $('found').innerHTML = some(STICK, sticks); $('found').ariaLabel = sticks + ' von 3 Knabberstangen'; $('count').textContent = carrots;
 }
@@ -777,11 +944,13 @@ function setMode(next) {
 }
 function showTitle() {
   begin(Math.min(2, Object.keys(best).length ? level : 0)); setMode('title');
-  $('levels').innerHTML = LEVELS.map((l, i) => { const open = i === 0 || best[i - 1] !== undefined; return `<button id="level${i}" style="background:${l.color}" ${open ? '' : 'disabled'}><b>${l.name}</b>${open ? `<span class="sticks">${some(STICK, best[i] || 0)}</span>` : '<small>noch zu</small>'}</button>`; }).join('');
+  $('levels').innerHTML = LEVELS.map((l, i) => { const open = i === 0 || best[i - 1] !== undefined; return `<button id="level${i}" style="background:${l.color}" ${open ? '' : 'disabled'}><b>${l.name}</b>${open ? `<span class="sticks">${some(STICK, best[i] || 0)}</span>${best[i] === undefined ? '' : `<span class="sticks">${some(BROOM, brooms[i] || 0)}</span>`}` : '<small>noch zu</small>'}</button>`; }).join('');
   LEVELS.forEach((l, i) => $('level' + i).onclick = () => { wakeAudio(); begin(i); setMode('play'); });
+  const done = Object.keys(best).map(Number); $('clean').style.display = done.length ? '' : 'none';
+  $('clean').onclick = () => { wakeAudio(); beginStall(Math.max(...done)); setMode('play'); };
 }
 function showPanel(title, text, go, done) {
-  $('ptitle').textContent = title; $('ptext').textContent = text; $('pgo').textContent = go; $('psticks').innerHTML = done ? some(STICK, sticks) : '';
+  $('ptitle').textContent = title; $('ptext').textContent = text; $('pgo').textContent = go; $('psticks').innerHTML = done ? some(world.stall ? BROOM : STICK, world.stall ? world.stall.brooms : sticks) : '';
   $('psound').textContent = sound ? 'Ton aus' : 'Ton an'; setMode(done ? 'done' : 'pause');
 }
 function pause() { if (mode === 'play') showPanel('Pause', 'Hoppel macht kurz ein Nickerchen.', 'Weiter', false); }
@@ -789,12 +958,18 @@ function finish() {
   best[level] = Math.max(best[level] || 0, sticks); save('best', best);
   const last = level === LEVELS.length - 1;
   showPanel(last && sticks === 3 ? 'Meisterhase!' : last ? 'Alle Wege geschafft!' : 'Zu Hause!',
-    `${carrots} von ${world.total} Karotten und ${sticks} von 3 Knabberstangen gesammelt.`, last ? 'Übersicht' : 'Nächster Weg', true);
+    `${carrots} von ${world.total} Karotten und ${sticks} von 3 Knabberstangen gesammelt. Aber wie sieht es hier aus?!`, 'Stall putzen', true);
+}
+function finishStall() {
+  const s = world.stall, last = level === LEVELS.length - 1;
+  brooms[level] = Math.max(brooms[level] || 0, s.brooms); save('brooms', brooms);
+  showPanel(['Noch etwas wuschelig', 'Schon besser!', 'Schön sauber!', 'Blitzblank!'][s.brooms],
+    s.full ? `Alles sauber, und noch ${Math.ceil(s.left)} Sekunden übrig!` : `${s.swept} Häufchen gefegt, ${Math.round(strawDone(s) * 100)} % Stroh verteilt, Wasser ${s.water} von 3.`, last ? 'Übersicht' : 'Nächster Weg', true);
 }
 $('pause').onclick = pause;
 $('pmenu').onclick = showTitle;
-$('pagain').onclick = () => { begin(level); setMode('play'); };
-$('pgo').onclick = () => { wakeAudio(); if (mode === 'pause') setMode('play'); else if (level === LEVELS.length - 1) showTitle(); else { begin(level + 1); setMode('play'); } };
+$('pagain').onclick = () => { if (world.stall) beginStall(level); else begin(level); setMode('play'); };
+$('pgo').onclick = () => { wakeAudio(); if (mode === 'pause') setMode('play'); else if (!world.stall) { beginStall(level); setMode('play'); } else if (level === LEVELS.length - 1) showTitle(); else { begin(level + 1); setMode('play'); } };
 $('psound').onclick = () => { sound = !sound; save('sound', sound); wakeAudio(); $('psound').textContent = sound ? 'Ton aus' : 'Ton an'; };
 
 // ---------------------------------------------------------------- Input
@@ -871,7 +1046,7 @@ let last = 0, rest = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const seconds = Math.min(.05, (now - last) / 1000); last = now;
-  if (mode === 'play') { playTune(world.theme); for (rest += seconds; rest >= STEP && mode === 'play'; rest -= STEP) update(STEP); }
+  if (mode === 'play') { playTune(world.stall ? 'stall' : world.theme); for (rest += seconds; rest >= STEP && mode === 'play'; rest -= STEP) update(STEP); }
   else if (mode === 'title') { // the rabbit hops through the meadow behind the title
     time += seconds; idle += seconds; const lap = time % 14; rabbit.vx = lap < 5 ? 95 : 0; gait += rabbit.vx ? seconds * 4.6 : 0; if (lap < 5) { rabbit.x = 2.5 * T + lap * 62; idle = 0; }
   }
@@ -880,15 +1055,15 @@ function frame(now) {
 
 $('carrotIcon').innerHTML = CARROT;
 /** For checking the game with a program. */
-self.hoppel = { LEVELS, makeWorld, moveRabbit, newRabbit, platformAt, begin, setMode, update, draw, input, T, HEIGHT,
+self.hoppel = { LEVELS, makeWorld, moveRabbit, newRabbit, platformAt, begin, beginStall, setMode, update, draw, input, T, HEIGHT,
   state: () => ({ mode, rabbit, world, hearts, carrots, sticks, level, time, start, ending }) };
 
 function boot(saved) {
   showTitle();
-  if (saved && saved.mode !== 'title' && LEVELS[saved.level]) { begin(saved.level, saved.start); setMode('play'); pause(); }
+  if (saved && saved.mode !== 'title' && LEVELS[saved.level]) { if (saved.stall) beginStall(saved.level); else begin(saved.level, saved.start); setMode('play'); pause(); }
   requestAnimationFrame(frame);
 }
 const hot = self.claude?.hot;
-hot?.snapshot?.(() => ({ mode, level, start }));
+hot?.snapshot?.(() => ({ mode, level, start, stall: !!world.stall }));
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 }
