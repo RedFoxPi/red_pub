@@ -109,6 +109,65 @@ const Rules = (() => {
   }
   const homeFor = (s, c) => { const i = s.f.findIndex(p => p.length ? suit(p[0]) === suit(c) : rank(c) === 0); return i < 0 ? 'f0' : 'f' + i; };
 
-  return { suit, rank, red, last, deal, copy, won, lifted, legal, apply, solve, homeFor };
+  // ------------------------------------------------ Proof that a game is lost.
+  // Unlike the solver, this search leaves out a move only if that can never cost the win: it also takes cards back from
+  // the foundations and splits every run. So if it runs out of positions, there really is no way to the end.
+
+  /**
+   * True if some covered cards block each other for ever. To uncover a card, the lowest open card of its column has to
+   * leave: to its foundation, onto one of two cards, or, for a king, to an empty column. Cards that are in the way are
+   * taken to be movable somehow, so that this never claims too much.
+   */
+  function jammed(f, t) {
+    const hidden = new Uint8Array(52), left = t.map(p => p.down.length); let covered = 0; for (const p of t) for (const c of p.down) { hidden[c] = 1; covered++; }
+    for (let found = true; found && covered;) {
+      found = false;
+      for (let k = 0; k < 7; k++) while (left[k]) {
+        const { down, up } = t[k], b = left[k] === down.length ? up[0] : down[left[k]], r = rank(b); let free;
+        if (r === 12) free = left.some(n => !n); else { const o = red(b) ? [0, 3] : [1, 2]; free = o.some(x => !hidden[x * 13 + r + 1]); }
+        if (!free) { free = true; for (let i = f[suit(b)]; i < r; i++) if (hidden[suit(b) * 13 + i]) { free = false; break; } }
+        if (!free) break; left[k]--; hidden[down[left[k]]] = 0; covered--; found = true;
+      }
+    }
+    return covered > 0;
+  }
+  /** A generator, so that the search can be spread over time: yields now and then, returns 'won', 'lost' or 'unknown'. */
+  function* judge(start, draw, limit = 100000) {
+    const f0 = [0, 0, 0, 0]; for (const p of start.f) if (p.length) f0[suit(p[0])] = p.length;
+    const s0 = { f: f0, t: start.t.map(p => ({ down: p.down, up: p.up })), d: [...start.waste, ...start.stock.slice().reverse()], p: start.waste.length };
+    if (jammed(s0.f, s0.t)) return 'lost';
+    const key = s => s.f.join() + '|' + s.t.map(p => p.down.length + ':' + p.up.join()).sort().join('/') + (draw > 1 ? '|' + s.p : ''), seen = new Set([key(s0)]), stack = [s0];
+    const put = (t, i, p) => t.map((q, k) => k === i ? p : q), without = (p, n) => { const up = p.up.slice(0, p.up.length - n); return up.length || !p.down.length ? { down: p.down, up } : { down: p.down.slice(0, -1), up: [last(p.down)] }; };
+    // Nothing that could ever lie on this card is still needed: all lower cards are on the foundations.
+    const needless = (f, c) => { const r = rank(c); return f.every((v, x) => x === suit(c) || v >= (red(x * 13) === red(c) ? r - 1 : r)); };
+    for (let nodes = 0; stack.length; nodes++) {
+      if (nodes > limit) return 'unknown'; if (nodes % 50 === 49) yield nodes;
+      const s = stack.pop(), { f, t, d } = s, out = [], empty = t.findIndex(p => !p.up.length); let only = null;
+      const home = c => f[suit(c)] === rank(c), plus = (c, n) => f.map((v, x) => x === suit(c) ? v + n : v);
+      for (let i = 0; i < 7 && !only; i++) { // last in the list is tried first
+        const p = t[i]; if (!p.up.length) continue; const c = last(p.up);
+        if (home(c)) { const n = { ...s, f: plus(c, 1), t: put(t, i, without(p, 1)) }; if (needless(f, c)) { only = n; break; } out.push([3, n]); }
+        for (let j = 0; j < p.up.length; j++) for (let k = 0; k < 7; k++) {
+          const q = t[k], b = p.up[j]; if (k === i || (q.up.length ? !fits(b, last(q.up)) : k !== empty || rank(b) !== 12 || !p.down.length)) continue;
+          out.push([j ? 1 : p.down.length ? 5 + p.down.length * .01 : 2, { ...s, t: put(put(t, i, without(p, p.up.length - j)), k, { down: q.down, up: [...q.up, ...p.up.slice(j)] }) }]);
+        }
+      }
+      if (!only) {
+        let reach; if (draw === 1) reach = d.keys(); else { reach = new Set(s.p ? [s.p - 1] : []); for (const from of [s.p, 0]) for (let i = from; i < d.length; i += draw) reach.add(Math.min(i + draw, d.length) - 1); }
+        for (const i of reach) {
+          const c = d[i], rest = { d: [...d.slice(0, i), ...d.slice(i + 1)], p: i };
+          if (home(c)) { const n = { ...s, ...rest, f: plus(c, 1) }; if (draw === 1 && needless(f, c)) { only = n; break; } out.push([4, n]); }
+          for (let k = 0; k < 7; k++) { const q = t[k]; if (q.up.length ? fits(c, last(q.up)) : k === empty && rank(c) === 12) out.push([3, { ...s, ...rest, t: put(t, k, { down: q.down, up: [...q.up, c] }) }]); }
+        }
+        for (let x = 0; x < 4; x++) if (f[x] > 1) { const c = x * 13 + f[x] - 1; for (let k = 0; k < 7; k++) { const q = t[k]; if (q.up.length ? fits(c, last(q.up)) : k === empty && rank(c) === 12) out.push([0, { ...s, f: plus(c, -1), t: put(t, k, { down: q.down, up: [...q.up, c] }) }]); } }
+      }
+      for (const [, n] of only ? [[0, only]] : out.sort((a, b) => a[0] - b[0])) {
+        if (n.f.every(v => v === 13)) return 'won'; const k = key(n); if (seen.has(k)) continue; seen.add(k); if (!jammed(n.f, n.t)) stack.push(n);
+      }
+    }
+    return 'lost';
+  }
+
+  return { judge, jammed, suit, rank, red, last, deal, copy, won, lifted, legal, apply, solve, homeFor };
 })();
 if (typeof module !== 'undefined') module.exports = Rules;

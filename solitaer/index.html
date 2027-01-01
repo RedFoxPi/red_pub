@@ -26,6 +26,7 @@ svg{display:block}
 #table{position:relative;flex:1;min-height:0;touch-action:none}
 #bar{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px 12px 12px}
 #bar button{background:#0c4029;border-radius:14px;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:14px;line-height:1.1}
+#hint{position:relative}#cross{position:absolute;inset:0;margin:auto;width:54px!important;height:54px!important;stroke-width:1.7!important;pointer-events:none;display:none}#hint.lost #cross{display:block}#cross .edge{stroke:#fff;stroke-width:3.2}#cross .red{stroke:#e3202f}
 #bar button:active{background:#08301e}#bar button:disabled{opacity:.4}
 #bar svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
 .slot,.card{position:absolute;left:0;top:0;width:var(--w);height:var(--h);border-radius:calc(var(--w)*.11)}
@@ -71,7 +72,7 @@ h1{margin:0 0 4px;font-size:36px;line-height:1.05;font-weight:900}
 <div id="bar">
   <button id="new"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="11" height="15" rx="2"/><path d="M8 3h11a2 2 0 0 1 2 2v12"/></svg>Neu</button>
   <button id="sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path id="waves" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>Ton</button>
-  <button id="hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8.5 15c-2-1.5-3-3.3-3-5.5a6.5 6.5 0 0 1 13 0c0 2.2-1 4-3 5.5z"/></svg>Tipp</button>
+  <button id="hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8.5 15c-2-1.5-3-3.3-3-5.5a6.5 6.5 0 0 1 13 0c0 2.2-1 4-3 5.5z"/></svg>Tipp<svg id="cross" viewBox="0 0 24 24" aria-hidden="true"><path class="edge" d="M5 5l14 14M19 5 5 19"/><path class="red" d="M5 5l14 14M19 5 5 19"/></svg></button>
   <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/></svg>Zurück</button>
 </div>
 <canvas id="rain" hidden></canvas>

@@ -53,13 +53,29 @@ const cards = [], slots = {}, table = $('table');
 for (const id of ['f0', 'f1', 'f2', 'f3', 'w', 's', 't0', 't1', 't2', 't3', 't4', 't5', 't6']) { const e = document.createElement('div'); e.className = 'slot'; e.dataset.pile = id; if (id[0] === 'f') e.textContent = 'A'; if (id === 'w') e.style.visibility = 'hidden'; if (id === 's') e.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5"/></svg>'.replace('.500', '.5'); table.append(e); slots[id] = e; }
 for (let c = 0; c < 52; c++) { const e = document.createElement('div'); e.className = 'card down'; e.dataset.card = c; e.innerHTML = BACK; e.up = false; table.append(e); cards.push(e); }
 
+// Is there still a way to the end? Found out after each move, in small portions so that nothing stutters.
+let lost = false, search = null, searchTimer = 0;
+function showLost() { $('hint').classList.toggle('lost', lost); $('hint').ariaLabel = lost ? 'Tipp: Dieses Spiel geht nicht mehr auf' : 'Tipp'; }
+function examine() {
+  clearTimeout(searchTimer); search = null; showLost();
+  if (lost || !game || game.won || busy || plan?.length) return; // what is lost stays lost until a move is taken back
+  searchTimer = setTimeout(() => {
+    plan = R.solve(game.s, game.draw, 3000); if (plan) return; // a way was found, the next hint is ready
+    search = R.judge(R.copy(game.s), game.draw, 100000); searchOn();
+  }, 260);
+}
+function searchOn() {
+  const end = performance.now() + 7; let r; do r = search.next(); while (!r.done && performance.now() < end);
+  if (!r.done) { searchTimer = setTimeout(searchOn, 5); return; }
+  search = null; lost = r.value === 'lost'; showLost();
+}
 const snapshot = () => JSON.stringify(game.s);
 function keep() { save('game', game && !game.won ? { s: game.s, draw: game.draw, moves: game.moves, time: Math.round(game.time), undo: game.undo.slice(-40) } : null); }
 
 function newGame() {
   const old = load('recent', []), list = DEALS[draw].filter(n => !old.includes(n)), seed = list[Math.floor(Math.random() * list.length)];
   save('recent', [seed, ...old].slice(0, 60)); save('draw', draw);
-  game = { s: R.deal(seed), draw, moves: 0, time: 0, undo: [], won: false }; plan = null; busy = false; stopRain(); keep();
+  game = { s: R.deal(seed), draw, moves: 0, time: 0, undo: [], won: false }; plan = null; busy = false; lost = false; stopRain(); keep(); examine();
 }
 /** Every move of the player, the hint and the automatic end comes through here. */
 function play(move, quiet) {
@@ -70,6 +86,7 @@ function play(move, quiet) {
   if (!quiet) f ? sfx.home(game.s.f[move.to[1]].length) : sfx.card();
   clearHint(); render(); keep();
   if (R.won(game.s)) win();
+  examine();
   return true;
 }
 const norm = m => m.draw ? { draw: true } : { from: m.from, to: m.to, n: m.n || 1 };
@@ -184,7 +201,7 @@ let toastTimer = 0;
 function toast(text) { $('toast').textContent = text; $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3200); }
 function clearHint() { table.querySelectorAll('.hint').forEach(e => e.classList.remove('hint')); aim(null); $('toast').classList.remove('on'); }
 function hint() {
-  if (!ready()) return; clearHint();
+  if (!ready()) return; clearHint(); if (lost) { toast('Dieses Spiel geht nicht mehr auf. Geh zurück, bis das Kreuz verschwindet!'); return; }
   if (!plan?.length) plan = R.solve(game.s, game.draw, 25000);
   if (!plan) { toast(game.undo.length ? 'Von hier finde ich keinen Weg zum Ziel. Geh ein paar Züge zurück!' : 'Hier finde ich gerade keinen Weg.'); return; }
   const m = plan[0]; if (!m) return;
@@ -192,7 +209,7 @@ function hint() {
   for (const c of R.lifted(game.s, m.from, m.n)) cards[c].classList.add('hint'); aim(m.to);
 }
 function undo() {
-  if (!ready() || !game.undo.length) return; game.s = JSON.parse(game.undo.pop()); game.moves++; plan = null; clearHint(); sfx.card(); render(); keep();
+  if (!ready() || !game.undo.length) return; game.s = JSON.parse(game.undo.pop()); game.moves++; plan = null; lost = false; clearHint(); sfx.card(); render(); keep(); examine();
 }
 function finish() {
   if (!ready()) return; if (!plan?.length) plan = R.solve(game.s, game.draw, 60000);
@@ -260,9 +277,9 @@ new ResizeObserver(() => { layout(); if (game) { if (drag) { drag.list.forEach(c
 const old = load('game', null), count = s => [...s.stock, ...s.waste, ...s.f.flat(), ...s.t.flatMap(p => [...p.down, ...p.up])];
 let sane = false; try { sane = !!old && new Set(count(old.s)).size === 52 && count(old.s).length === 52; } catch { /* unusable */ }
 layout(); showSound();
-if (sane) { game = { ...old, won: false }; draw = game.draw; render(); panel('Solitär', 'Dein letztes Spiel liegt noch auf dem Tisch.'); }
+if (sane) { game = { ...old, won: false }; draw = game.draw; render(); examine(); panel('Solitär', 'Dein letztes Spiel liegt noch auf dem Tisch.'); }
 else { newGame(); render(); panel('Solitär', RULES, true); }
 /** For checking the game with a program. */
-self.solitaer = { R, state: () => ({ game, size, place, best, busy }), set: s => { game.s = s; game.undo = []; plan = null; render(); }, render };
+self.solitaer = { R, play, state: () => ({ game, size, place, best, busy, lost, searching: !!search }), set: s => { game.s = s; game.undo = []; plan = null; lost = false; render(); examine(); }, render };
 requestAnimationFrame(frame);
 }
