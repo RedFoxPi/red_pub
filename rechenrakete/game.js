@@ -50,6 +50,11 @@ function melody(name) {
   silence(); if (!audio || !sound) return;
   const gain = audio.createGain(); gain.connect(audio.destination); band = { name, gain, until: audio.currentTime + .05 + Music.play(audio, gain, name) };
 }
+/** The music of the ride; also when the sound is switched on in the middle of it. */
+function rideMusic() {
+  silence(); if (!audio || !sound || !trip?.ride || trip.ride.t >= Ride.SECONDS) return;
+  const gain = audio.createGain(); gain.connect(audio.destination); band = { name: 'ride', gain, groove: Music.groove(audio, gain) };
+}
 const sfx = {
   key: () => tone(640, 600, .04, .05), count: () => tone(440, 440, .12, .12), lift: () => { tone(90, 420, .9, .12, 'sawtooth'); tone(880, 880, .3, .1); },
   right: n => { const f = 520 * 2 ** (Math.min(n, 12) / 12); tone(f, f, .1, .11); tone(f * 1.5, f * 1.5, .16, .11, 'triangle', .07); },
@@ -102,7 +107,7 @@ function startTrip() {
   if (!show3d || parts < NEED) return; wakeAudio();
   trip = { t: 0, ride: null, target: 0, keys: 0, model: model() }; build = hop = party = null; document.body.classList.add('launch'); $('quit').ariaLabel = 'Flug beenden'; say('3', true); sfx.count(); show('ride');
 }
-function startRide() { trip.ride = Ride.create(); trip.t = 0; document.body.classList.remove('launch'); say('Sammle Sterne!\nWeich den Planeten aus!'); readTrip(); }
+function startRide() { trip.ride = Ride.create(); trip.t = 0; rideMusic(); document.body.classList.remove('launch'); say('Sammle Sterne!\nWeich den Planeten aus!'); readTrip(); }
 let sayTimer = 0;
 function say(text, count) { const b = $('big'); b.innerText = text; b.className = (count ? 'count ' : '') + 'on'; sayTimer = count ? .8 : 2.2; }
 function readTrip() { const { stars } = trip.ride; $('height').textContent = '★ ' + number(stars); $('record').textContent = rideBest ? stars > rideBest ? 'Neuer Rekord!' : `Rekord ${number(rideBest)}` : 'Dein erster Flug'; }
@@ -114,9 +119,9 @@ function updateTrip(dt) {
     if (trip.t >= end) startRide(); return;
   }
   if (trip.keys) trip.target = Math.max(-Ride.EDGE, Math.min(Ride.EDGE, trip.target + trip.keys * 11 * dt));
-  const before = trip.ride.stars;
+  const before = trip.ride.stars; band?.groove?.tick(trip.ride.t / Ride.SECONDS);
   for (const e of Ride.step(trip.ride, dt, trip.target)) {
-    if (e === 'star') sfx.star(trip.ride.stars); else if (e === 'carrot') { sfx.record(); say(`+${Ride.CARROT}`); sayTimer = .7; } else if (e === 'bump') { sfx.wrong(); say(before ? `Rumms! −${before - trip.ride.stars} ★` : 'Rumms!'); sayTimer = 1; } else if (e === 'finale') { say('Der Möhrenmond!'); sfx.record(); } else if (e === 'done') { endTrip(); return; }
+    if (e === 'star') sfx.star(trip.ride.stars); else if (e === 'carrot') { sfx.record(); say(`+${Ride.CARROT}`); sayTimer = .7; } else if (e === 'bump') { sfx.wrong(); band?.groove?.bump(); say(before ? `Rumms! −${before - trip.ride.stars} ★` : 'Rumms!'); sayTimer = 1; } else if (e === 'finale') { say('Der Möhrenmond!'); band?.groove?.finish(); } else if (e === 'done') { endTrip(); return; }
   }
   readTrip();
 }
@@ -279,7 +284,7 @@ addEventListener('pointermove', e => { if (finger?.id !== e.pointerId) return; i
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (finger?.id === e.pointerId) finger = null; });
 $('range').oninput = e => choose({ max: +e.target.value });
 const showSound = () => { $('waves').style.display = sound ? '' : 'none'; $('sound').ariaLabel = sound ? 'Ton ausschalten' : 'Ton einschalten'; };
-$('sound').onclick = () => { sound = !sound; save('sound', sound); wakeAudio(); if (!sound) silence(); showSound(); };
+$('sound').onclick = () => { sound = !sound; save('sound', sound); wakeAudio(); if (!sound) silence(); else if (trip?.ride && view === 'ride') rideMusic(); showSound(); };
 
 // ---------------------------------------------------------------- Drawing
 
@@ -390,7 +395,7 @@ let last = 0;
 function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; update(dt); draw(); }
 
 /** For checking the game with a program. */
-self.rakete = { ask, melody: () => band && band.name, update, key, draw, state: () => ({ view, game, records, choice, shown, parts, rides, rideBest, trip, build, worth: worth(), has3d: !!show3d }), setParts: n => { parts = n; save('parts', n); build = null; drawYard(); }, jump: km => { game.km = shown = km; } };
+self.rakete = { ask, melody: () => band && band.name, steps: () => band?.groove?.steps(), update, key, draw, state: () => ({ view, game, records, choice, shown, parts, rides, rideBest, trip, build, worth: worth(), has3d: !!show3d }), setParts: n => { parts = n; save('parts', n); build = null; drawYard(); }, jump: km => { game.km = shown = km; } };
 show3d = Space.create($('space')); if (!show3d) document.body.classList.add('flat'); // without 3D it stays the game it was
 showSound(); drawHome(); resize(); requestAnimationFrame(frame);
 }
