@@ -44,6 +44,12 @@ function tone(from, to, length, volume = .12, type = 'triangle', delay = 0) {
   o.connect(g).connect(audio.destination); o.start(t); o.stop(t + length + .02);
 }
 const chime = (notes, gap = .09) => notes.forEach((f, i) => tone(f, f, .2, .12, 'triangle', i * gap));
+let band = null; // the melody that is being played: { name, gain, until }
+function silence() { if (band) { band.gain.gain.setTargetAtTime(0, audio.currentTime, .04); const { gain } = band; setTimeout(() => gain.disconnect(), 300); } band = null; }
+function melody(name) {
+  silence(); if (!audio || !sound) return;
+  const gain = audio.createGain(); gain.connect(audio.destination); band = { name, gain, until: audio.currentTime + .05 + Music.play(audio, gain, name) };
+}
 const sfx = {
   key: () => tone(640, 600, .04, .05), count: () => tone(440, 440, .12, .12), lift: () => { tone(90, 420, .9, .12, 'sawtooth'); tone(880, 880, .3, .1); },
   right: n => { const f = 520 * 2 ** (Math.min(n, 12) / 12); tone(f, f, .1, .11); tone(f * 1.5, f * 1.5, .16, .11, 'triangle', .07); },
@@ -87,7 +93,7 @@ function updateBuild(dt) {
   if (hop !== null) hop += dt; if (party !== null) party += dt; if (!build) return;
   const before = build.t, top = Math.min(NEED, build.to); if (build.at >= top && build.t < 1) return;
   build.t += dt; if (before < 0 && build.t >= 0) sfx.whoosh();
-  if (before < 1 && build.t >= 1) { build.at++; sfx.clank(); drawYard(); if (build.at >= NEED) { hop = party = 0; sfx.win(); } else hop = 2.2; }
+  if (before < 1 && build.t >= 1) { build.at++; sfx.clank(); drawYard(); if (build.at >= NEED) { hop = party = 0; if (!(band?.until > audio?.currentTime)) sfx.win(); } else hop = 2.2; }
   if (build.t >= 2 && build.at < top) build.t = 0;
 }
 
@@ -119,7 +125,7 @@ function endTrip() {
   save('parts', parts); save('rides', rides); save('ride', rideBest); $('big').className = ''; document.body.classList.remove('launch'); $('quit').ariaLabel = 'Zurück zur Auswahl';
   $('ltitle').textContent = won && old ? `Neuer Rekord: ${starsText(stars)}!` : 'Gelandet!';
   $('ltext').textContent = [won && old ? `Das sind ${number(stars - old)} mehr als vorher.` : `Du hast ${starsText(stars)} gesammelt.`, hits || trip.ride.t < Ride.SECONDS ? '' : 'Und das ohne einen einzigen Zusammenstoß!', !won && old > stars ? `Dein Rekord: ${number(old)}.` : '', 'Hoppel isst sich auf dem Möhrenmond satt. Danach baut er die nächste Rakete!'].filter(Boolean).join(' ');
-  hop = party = 0; readTrip(); sfx.win(); show('landed');
+  hop = party = 0; readTrip(); show('landed'); melody(won ? 'glory' : 'fanfare');
 }
 
 // ---------------------------------------------------------------- Game
@@ -128,7 +134,7 @@ const $ = id => document.getElementById(id);
 const number = n => n.toLocaleString('de-DE');
 let appeared = 0, game = null, view = 'home', shown = 0, clock = 0, boost = 0, shake = 0, sparks = [], toast = null;
 
-function show(next) { view = next; document.body.dataset.view = next; appeared = performance.now(); resize(); }
+function show(next) { silence(); view = next; document.body.dataset.view = next; appeared = performance.now(); resize(); }
 
 /** The choice as it is, with the texts that depend on it. warn: somebody wanted to switch off the last kind of task. */
 function drawHome(warn) {
@@ -153,7 +159,7 @@ function drawScores() {
   $('table').innerHTML = (show3d ? `<div id="flight"><span>Raketenflug<small>${rides ? rides === 1 ? '1 Flug zum Möhrenmond' : number(rides) + ' Flüge zum Möhrenmond' : 'Baue zuerst die Rakete fertig'}</small></span><b>${rideBest ? number(rideBest) + ' ★' : '–'}</b></div>` : '') +
     (groups.size ? [...groups.values()].sort((a, b) => order(a) - order(b)).map(g => { const n = names(g); return `<h3><b>${n.signs}</b>${g.frac ? 'Brüche: ' : ''}${n.name}</h3><div class="list">${g.list.sort((a, b) => a.max - b.max).map(r => `<button data-key="${r.key}"${r.key === now ? ' class="now"' : ''}><b>${number(r.km)} km</b><small>Zahlen bis ${r.max}</small></button>`).join('')}</div>`; }).join('') + '<p style="margin-top:16px">Tippe auf einen Rekord, um ihn zu schlagen.</p>' : '<p style="margin-top:16px">Hier stehen bald deine Rekorde. Flieg los!</p>');
 }
-$('toScores').onclick = () => { drawScores(); show('scores'); $('panel').scrollTop = 0; };
+$('toScores').onclick = () => { wakeAudio(); drawScores(); show('scores'); $('panel').scrollTop = 0; melody('glory'); };
 $('table').onclick = e => { const b = e.target.closest('[data-key]'); if (b) { choose(Tasks.parse(b.dataset.key)); goHome(); } };
 
 function startGame() {
@@ -235,7 +241,7 @@ function update(dt) {
 function endGame() {
   game.over = true; game.task = null;
   const old = game.record, won = game.km > old, here = PLACES.filter(p => p.km <= game.km).at(-1), next = PLACES.find(p => p.km > game.km);
-  if (won) { records[Tasks.key(choice)] = game.km; save('records', records); burst(70); sfx.win(); } else sfx.end();
+  if (won) { records[Tasks.key(choice)] = game.km; save('records', records); burst(70); }
   $('etitle').textContent = won ? (old ? `Neuer Rekord: ${number(game.km)} km!` : `${number(game.km)} km hoch!`) : `${number(game.km)} km hoch`;
   const row = game.best === game.right ? 'alle' : game.best, lines = [`${game.right} ${game.right === 1 ? 'Aufgabe' : 'Aufgaben'} richtig` + (game.best > 2 ? `, ${row} in einer Reihe!` : '.')];
   if (old) lines.push(won ? `Das sind ${number(game.km - old)} km mehr als vorher.` : game.km === old ? 'Genau so hoch wie dein Rekord!' : `Bis zu deinem Rekord fehlen ${number(old - game.km)} km.`);
@@ -245,6 +251,7 @@ function endGame() {
   $('ehead').style.display = game.missed.size ? '' : 'none';
   $('miss').innerHTML = [...game.missed].map(([t, r]) => `<li>${pretty(`${t} = ${r}`)}</li>`).join('');
   readout(); drawYard(); show('end');
+  if (!game.right) sfx.end(); else melody(won ? 'glory' : 'fanfare');
 }
 
 $('keys').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'del'].map(k => `<button data-k="${k}"${k === 'clear' ? '>Leeren' : k === 'del' ? ' aria-label="Letzte Ziffer löschen">⌫' : '>' + k}</button>`).join('');
@@ -272,7 +279,7 @@ addEventListener('pointermove', e => { if (finger?.id !== e.pointerId) return; i
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (finger?.id === e.pointerId) finger = null; });
 $('range').oninput = e => choose({ max: +e.target.value });
 const showSound = () => { $('waves').style.display = sound ? '' : 'none'; $('sound').ariaLabel = sound ? 'Ton ausschalten' : 'Ton einschalten'; };
-$('sound').onclick = () => { sound = !sound; save('sound', sound); wakeAudio(); showSound(); };
+$('sound').onclick = () => { sound = !sound; save('sound', sound); wakeAudio(); if (!sound) silence(); showSound(); };
 
 // ---------------------------------------------------------------- Drawing
 
@@ -383,7 +390,7 @@ let last = 0;
 function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; update(dt); draw(); }
 
 /** For checking the game with a program. */
-self.rakete = { ask, update, key, draw, state: () => ({ view, game, records, choice, shown, parts, rides, rideBest, trip, build, worth: worth(), has3d: !!show3d }), setParts: n => { parts = n; save('parts', n); build = null; drawYard(); }, jump: km => { game.km = shown = km; } };
+self.rakete = { ask, melody: () => band && band.name, update, key, draw, state: () => ({ view, game, records, choice, shown, parts, rides, rideBest, trip, build, worth: worth(), has3d: !!show3d }), setParts: n => { parts = n; save('parts', n); build = null; drawYard(); }, jump: km => { game.km = shown = km; } };
 show3d = Space.create($('space')); if (!show3d) document.body.classList.add('flat'); // without 3D it stays the game it was
 showSound(); drawHome(); resize(); requestAnimationFrame(frame);
 }

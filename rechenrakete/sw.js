@@ -1,5 +1,5 @@
 // Lets the game start without internet: the newest version when online, the saved one otherwise.
-const CACHE = 'rechenrakete', FILES = ['./', 'game.js', 'tasks.js', 'ride.js', 'space.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const CACHE = 'rechenrakete', FILES = ['./', 'game.js', 'tasks.js', 'music.js', 'ride.js', 'space.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
