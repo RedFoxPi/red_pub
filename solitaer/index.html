@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Solitär</title>
+<meta name="description" content="Solitär (Klondike) auf Deutsch: sieben Stapel, vier Plätze für die Asse, ein Nachziehstapel. Jedes Spiel ist lösbar.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Solitär">
+<meta name="theme-color" content="#14603f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;color-scheme:light;background:#14603f radial-gradient(ellipse at 50% 30%,#23845a,#14603f 75%);color:#fff;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  font:600 16px/1.35 ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",Nunito,system-ui,sans-serif;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);display:flex;flex-direction:column}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+svg{display:block}
+#info{flex:none;display:flex;justify-content:space-between;gap:12px;padding:10px 14px 6px;font-variant-numeric:tabular-nums}
+#table{position:relative;flex:1;min-height:0;touch-action:none}
+#bar{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:8px 12px 12px}
+#bar button{background:#0c4029;border-radius:14px;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:14px;line-height:1.1}
+#bar button:active{background:#08301e}#bar button:disabled{opacity:.4}
+#bar svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+.slot,.card{position:absolute;left:0;top:0;width:var(--w);height:var(--h);border-radius:calc(var(--w)*.11)}
+.slot{border:2px solid #ffffff4d;display:grid;place-items:center;color:#ffffff66;font-size:calc(var(--w)*.5);font-weight:800}
+.slot svg{width:50%;fill:none;stroke:#ffffff88;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.slot.aim,.card.aim{box-shadow:0 0 0 4px #ffc83d}
+.card{transition:transform .2s ease-out;box-shadow:0 1px 2px #0006;background:#fff;touch-action:none}
+.card svg{width:100%;height:100%;pointer-events:none}
+.card.down{background:#e8671a}
+.card.held{transition:none;box-shadow:0 8px 18px #0008}
+.card.hint{box-shadow:0 0 0 4px #ffc83d;animation:pulse .55s 4 alternate}
+.card.turn svg{animation:turn .22s}
+.card.no svg{animation:no .25s}
+@keyframes pulse{to{box-shadow:0 0 0 7px #ffc83d80}}@keyframes turn{from{transform:scaleX(0)}}@keyframes no{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+#toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);background:#0b2e1eef;border-radius:14px;padding:9px 15px;text-align:center;z-index:900;pointer-events:none;opacity:0;transition:opacity .2s}
+#toast.on{opacity:1}
+#finish{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:800;background:#ffc83d;color:#2b1c00;border-radius:18px;min-height:50px;padding:0 24px;font-size:18px;font-weight:900;white-space:nowrap;box-shadow:0 4px 0 #b9860f}
+#rain{position:fixed;inset:0;width:100%;height:100%;z-index:1000;pointer-events:none}
+#shade{position:fixed;inset:0;z-index:1100;background:#05261799;display:grid;place-items:center;padding:16px;overflow:auto}
+#card{width:100%;max-width:400px;background:#fff;color:#1c2230;border-radius:26px;padding:20px;box-shadow:0 10px 30px #0006}
+h1{margin:0 0 4px;font-size:36px;line-height:1.05;font-weight:900}
+#card p{margin:0 0 14px}
+#mode{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px}
+#mode button{background:#e9f2ec;border-radius:16px;padding:10px 6px;min-height:76px;line-height:1.25}
+#mode b{display:block;font-size:19px;font-weight:900}#mode small{font-size:14px;color:#4f6156}
+#mode [aria-pressed=true]{background:#14603f;color:#fff}#mode [aria-pressed=true] small{color:#cfe8da}
+#best{min-height:1.35em;font-variant-numeric:tabular-nums}
+.row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;padding-bottom:4px}
+.go{min-height:54px;border-radius:18px;background:#e8671a;color:#fff;font-size:20px;font-weight:900;box-shadow:0 5px 0 #a8460b}.go:active{transform:translateY(3px);box-shadow:0 2px 0 #a8460b}
+.quiet{background:#e9f2ec;color:#1c2230;box-shadow:0 5px 0 #c6d8cd}.quiet:active{box-shadow:0 2px 0 #c6d8cd}
+[hidden]{display:none!important}
+@media(orientation:landscape) and (max-height:520px){
+  body{flex-direction:row}#table{order:1}#bar{order:2;width:76px;grid-template-columns:1fr;padding:8px 8px 8px 0}#bar button{min-height:0}
+  #info{position:absolute;left:max(12px,env(safe-area-inset-left,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));flex-direction:column;gap:2px;padding:0;z-index:0;font-size:15px}
+  #card{padding:14px 20px;max-width:460px}h1{font-size:28px}#card p{margin-bottom:9px}#mode button{min-height:60px;padding:6px}
+}
+@media(prefers-reduced-motion:reduce){.card{transition:none}.card.hint,.card.turn svg,.card.no svg{animation:none}}
+</style>
+</head>
+<body>
+<div id="info"><span id="time">0:00</span><span id="moves">0 Züge</span></div>
+<div id="table"><div id="toast" role="status"></div><button id="finish" hidden>Fertig spielen</button></div>
+<div id="bar">
+  <button id="new"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="11" height="15" rx="2"/><path d="M8 3h11a2 2 0 0 1 2 2v12"/></svg>Neu</button>
+  <button id="sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path id="waves" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>Ton</button>
+  <button id="hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8.5 15c-2-1.5-3-3.3-3-5.5a6.5 6.5 0 0 1 13 0c0 2.2-1 4-3 5.5z"/></svg>Tipp</button>
+  <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/></svg>Zurück</button>
+</div>
+<canvas id="rain" hidden></canvas>
+<div id="shade"><div id="card" role="dialog" aria-labelledby="title">
+  <h1 id="title">Solitär</h1><p id="text"></p>
+  <div id="mode"></div><p id="best"></p>
+  <div class="row"><button class="go quiet" id="resume">Weiterspielen</button><button class="go" id="start">Neues Spiel</button></div>
+</div></div>
+<script src="rules.js"></script>
+<script src="deals.js"></script>
+<script src="game.js"></script>
+<script>
+// Start without internet, only on the game's own address (not from a file).
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
