@@ -1,5 +1,6 @@
 'use strict';
-// Rechenrakete: each right answer lifts the rocket. No libraries, no files.
+// Rechenrakete: each right answer lifts the rocket, and each round brings parts for a rocket in 3D that Hoppel
+// builds and flies. No libraries. ride.js has the rules of the ride, space.js the 3D pictures.
 {
 const SECONDS = 60, BASE = 10, BONUS = 10; // km for a right answer, and the most extra km for a row of right answers
 const CATS = [
@@ -59,16 +60,87 @@ const sfx = {
   key: () => tone(640, 600, .04, .05), count: () => tone(440, 440, .12, .12), lift: () => { tone(90, 420, .9, .12, 'sawtooth'); tone(880, 880, .3, .1); },
   right: n => { const f = 520 * 2 ** (Math.min(n, 12) / 12); tone(f, f, .1, .11); tone(f * 1.5, f * 1.5, .16, .11, 'triangle', .07); },
   wrong: () => tone(260, 150, .3, .12, 'square'), tick: () => tone(990, 990, .05, .06, 'square'),
+  clank: () => { tone(1250, 900, .12, .1, 'square'); tone(420, 260, .2, .12); }, whoosh: () => tone(180, 700, .8, .05, 'sine'), star: n => { const f = 620 * 2 ** ([0, 2, 4, 7, 9, 12][n % 6] / 12); tone(f, f, .12, .08); },
+  rumble: () => { for (let i = 0; i < 34; i++) tone(55 + 40 * Math.random(), 45 + 30 * Math.random(), .28, .07, 'sawtooth', i * .15); },
   record: () => chime([523, 659, 784, 1047, 1319]), end: () => chime([660, 520, 440], .14), win: () => chime([523, 659, 784, 1047, 784, 1047, 1319, 1568], .11),
 };
+
+// ---------------------------------------------------------------- Hoppel's rocket
+
+const ENOUGH = 5, HARD = 15, NEED = Space.PARTS; // right answers needed for the extra parts; "Zahlen bis" that counts as hard
+const STORY = [
+  'Hoppel schraubt die Düse an. Da kommt später das Feuer raus!', 'Der Tank ist dran. Hoppel tankt Möhrensaft.', 'Die erste Flosse sitzt. Fast wie bei einem Fisch!', 'Die zweite Flosse! Jetzt fliegt die Rakete schön gerade.',
+  'Die Heckflosse ist fest. Damit kann Hoppel lenken.', 'Das Mittelteil ist da: viel Platz für Salat.', 'Das Cockpit! Durch die Glaskuppel sieht Hoppel die Sterne.', 'Zwei Zusatzraketen! Jetzt wird es richtig schnell.', 'Die Spitze ist drauf. Fast fertig!', 'Die Möhrenantenne sitzt. Die Rakete ist fertig!',
+];
+// parts: all that were not flown yet, also more than one rocket needs; rides: finished rides; best: most stars
+let parts = Math.max(0, Math.floor(load('parts', 0)) || 0), rides = Math.max(0, Math.floor(load('rides', 0)) || 0), rideBest = Math.max(0, load('ride', 0) || 0);
+let show3d = null, build = null, hop = null, party = null, spin = -.35, trip = null;
+const model = () => rides % Space.MODELS.length, pieces = n => n === 1 ? '1 Teil' : n + ' Teile', starsText = n => n === 1 ? '1 Stern' : number(n) + ' Sterne';
+/** Every round brings a part; Mix and high numbers bring one more each. */
+const worth = () => 1 + (cat === 'mix') + (max >= HARD);
+
+function earn(right) {
+  const full = worth(), got = right >= ENOUGH ? full : right ? 1 : 0, from = parts; parts += got; save('parts', parts);
+  build = { from, to: parts, at: Math.min(from, NEED), t: -.7 }; hop = party = null; // the new parts fly in one after another
+  if (!right) return ' Für ein Bauteil brauchst du eine richtige Antwort.';
+  return got < full ? ` Ab ${ENOUGH} richtigen gibt es hier ${full} Bauteile.` : '';
+}
+function drawYard() {
+  const done = build ? build.at : Math.min(NEED, parts), ready = done >= NEED, spare = parts - NEED, { name } = Space.MODELS[model()];
+  $('yard').classList.toggle('ready', ready); $('parts').hidden = ready; $('fly').hidden = !ready; $('parts').innerHTML = Array.from({ length: NEED }, (_, i) => `<i class="${i < done ? build && i >= build.from ? 'new' : 'on' : ''}"></i>`).join('');
+  $('count').textContent = ready ? spare > 0 ? `+ ${pieces(spare)} übrig` : `Rakete ${rides + 1}` : `${done} von ${NEED} Teilen`;
+  $('ridebest').textContent = rideBest ? `Flug-Rekord ${number(rideBest)} ★` : 'Noch kein Flug';
+  $('story').textContent = ready ? `Die Rakete „${name}“ ist fertig. Steig ein!` : build && done > build.from ? STORY[done - 1] : build && build.to > build.from ? 'Hoppel holt das neue Teil …' : done ? `Hoppel baut die Rakete „${name}“. ${done === NEED - 1 ? 'Noch 1 Teil fehlt!' : `Noch ${NEED - done} Teile fehlen.`}` : rides ? `Jetzt baut Hoppel die Rakete „${name}“. Hilf ihm!` : 'Hoppel will zum Möhrenmond! Nach jeder Runde baut er ein Teil an.';
+  if (view !== 'play') resize(); // the box may be higher now
+  $('worth').textContent = show3d ? `für ${pieces(worth())}` : '';
+}
+/** One part after the other: 1 second on its way, half a second to look at it. */
+function updateBuild(dt) {
+  if (hop !== null) hop += dt; if (party !== null) party += dt; if (!build) return;
+  const before = build.t, top = Math.min(NEED, build.to); if (build.at >= top && build.t < 1) return;
+  build.t += dt; if (before < 0 && build.t >= 0) sfx.whoosh();
+  if (before < 1 && build.t >= 1) { build.at++; sfx.clank(); drawYard(); if (build.at >= NEED) { hop = party = 0; sfx.win(); } else hop = 2.2; }
+  if (build.t >= 2 && build.at < top) build.t = 0;
+}
+
+// The trip: countdown and launch, then the ride. A rocket is used up when its ride ends.
+function startTrip() {
+  if (!show3d || parts < NEED) return; wakeAudio();
+  trip = { t: 0, ride: null, target: 0, keys: 0, model: model() }; build = hop = party = null; document.body.classList.add('launch'); $('quit').ariaLabel = 'Flug beenden'; say('3', true); sfx.count(); show('ride');
+}
+function startRide() { trip.ride = Ride.create(); trip.t = 0; document.body.classList.remove('launch'); say('Sammle Sterne!\nWeich den Planeten aus!'); readTrip(); }
+let sayTimer = 0;
+function say(text, count) { const b = $('big'); b.innerText = text; b.className = (count ? 'count ' : '') + 'on'; sayTimer = count ? .8 : 2.2; }
+function readTrip() { const { stars } = trip.ride; $('height').textContent = '★ ' + number(stars); $('record').textContent = rideBest ? stars > rideBest ? 'Neuer Rekord!' : `Rekord ${number(rideBest)}` : 'Dein erster Flug'; }
+function updateTrip(dt) {
+  trip.t += dt; if (sayTimer > 0 && (sayTimer -= dt) <= 0) $('big').className = $('big').className.replace('on', '');
+  if (!trip.ride) {
+    const { lift, drop, end } = show3d.LAUNCH, was = trip.t - dt, passed = x => was < x && trip.t >= x;
+    if (passed(1)) { say('2', true); sfx.count(); } if (passed(2)) { say('1', true); sfx.count(); sfx.rumble(); } if (passed(lift)) { say('Start!'); sfx.lift(); } if (passed(drop)) sfx.clank();
+    if (trip.t >= end) startRide(); return;
+  }
+  if (trip.keys) trip.target = Math.max(-Ride.EDGE, Math.min(Ride.EDGE, trip.target + trip.keys * 11 * dt));
+  const before = trip.ride.stars;
+  for (const e of Ride.step(trip.ride, dt, trip.target)) {
+    if (e === 'star') sfx.star(trip.ride.stars); else if (e === 'carrot') { sfx.record(); say(`+${Ride.CARROT}`); sayTimer = .7; } else if (e === 'bump') { sfx.wrong(); say(before ? `Rumms! −${before - trip.ride.stars} ★` : 'Rumms!'); sayTimer = 1; } else if (e === 'finale') { say('Der Möhrenmond!'); sfx.record(); } else if (e === 'done') { endTrip(); return; }
+  }
+  readTrip();
+}
+function endTrip() {
+  const { stars, hits } = trip.ride, old = rideBest, won = stars > old; parts = Math.max(0, parts - NEED); rides++; if (won) rideBest = stars;
+  save('parts', parts); save('rides', rides); save('ride', rideBest); $('big').className = ''; document.body.classList.remove('launch'); $('quit').ariaLabel = 'Zurück zur Auswahl';
+  $('ltitle').textContent = won && old ? `Neuer Rekord: ${starsText(stars)}!` : 'Gelandet!';
+  $('ltext').textContent = [won && old ? `Das sind ${number(stars - old)} mehr als vorher.` : `Du hast ${starsText(stars)} gesammelt.`, hits || trip.ride.t < Ride.SECONDS ? '' : 'Und das ohne einen einzigen Zusammenstoß!', !won && old > stars ? `Dein Rekord: ${number(old)}.` : '', 'Hoppel isst sich auf dem Möhrenmond satt. Danach baut er die nächste Rakete!'].filter(Boolean).join(' ');
+  hop = party = 0; readTrip(); sfx.win(); show('landed');
+}
 
 // ---------------------------------------------------------------- Game
 
 const $ = id => document.getElementById(id);
 const number = n => n.toLocaleString('de-DE');
-let game = null, view = 'home', shown = 0, clock = 0, boost = 0, shake = 0, sparks = [], toast = null;
+let appeared = 0, game = null, view = 'home', shown = 0, clock = 0, boost = 0, shake = 0, sparks = [], toast = null;
 
-function show(next) { view = next; document.body.dataset.view = next; resize(); }
+function show(next) { view = next; document.body.dataset.view = next; appeared = performance.now(); resize(); }
 
 function drawHome() {
   $('cats').innerHTML = CATS.map(c => `<button id="cat-${c.id}" aria-pressed="${c.id === cat}"><b>${c.sign}</b><span>${c.name}</span><small>${recordOf(c.id) ? 'Rekord ' + number(recordOf(c.id)) + ' km' : 'noch kein Rekord'}</small></button>`).join('');
@@ -76,10 +148,11 @@ function drawHome() {
   $('range').value = max; $('range').style.setProperty('--at', `calc(18px + (100% - 36px) * ${(max - 5) / 20})`); $('max').textContent = max;
   const small = Math.min(10, max), product = `${max} · ${small} = ${max * small}`, division = `${max * small} : ${small} = ${max}`;
   $('hint').textContent = `Die schwerste Aufgabe: ${cat === 'mal' ? product : cat === 'geteilt' ? division : product + ' oder ' + division}`;
+  drawYard();
 }
 
 function startGame() {
-  wakeAudio();
+  wakeAudio(); build = hop = party = null;
   game = { km: 0, left: SECONDS, count: 3, streak: 0, best: 0, right: 0, asked: 0, recent: [], again: [], missed: new Map(), task: null, typed: '', hold: 0, record: recordOf(), beaten: false, over: false };
   shown = 0; sparks = []; toast = null; $('question').textContent = '3'; setAnswer(''); $('task').style.visibility = 'hidden'; readout(); show('play'); sfx.count();
 }
@@ -120,7 +193,9 @@ function update(dt) {
   if (toast && (toast.age += dt) > 1) toast = null;
   for (const s of sparks) { s.age += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 160 * dt; }
   sparks = sparks.filter(s => s.age < 1.3);
-  if (!game || view === 'home') { shown += (0 - shown) * Math.min(1, dt * 5); return; }
+  if (view === 'ride') { updateTrip(dt); return; }
+  if (view !== 'play') updateBuild(dt);
+  if (!game || view === 'home' || view === 'landed') { shown += (0 - shown) * Math.min(1, dt * 5); return; }
   shown += (game.km - shown) * Math.min(1, dt * 3.4);
   if (view !== 'play') return;
   if (game.count > 0) {
@@ -140,14 +215,14 @@ function endGame() {
   const old = game.record, won = game.km > old, here = PLACES.filter(p => p.km <= game.km).at(-1), next = PLACES.find(p => p.km > game.km);
   if (won) { records[`${cat}-${max}`] = game.km; save('records', records); burst(70); sfx.win(); } else sfx.end();
   $('etitle').textContent = won ? (old ? `Neuer Rekord: ${number(game.km)} km!` : `${number(game.km)} km hoch!`) : `${number(game.km)} km hoch`;
-  const row = game.best === game.right ? 'alle' : game.best, parts = [`${game.right} ${game.right === 1 ? 'Aufgabe' : 'Aufgaben'} richtig` + (game.best > 2 ? `, ${row} in einer Reihe!` : '.')];
-  if (old) parts.push(won ? `Das sind ${number(game.km - old)} km mehr als vorher.` : game.km === old ? 'Genau so hoch wie dein Rekord!' : `Bis zu deinem Rekord fehlen ${number(old - game.km)} km.`);
-  if (here) parts.push(`Du warst ${here.name}.`);
-  if (next && !(old && !won)) parts.push(`In ${next.km} km Höhe ${next.many ? 'warten' : 'wartet'} ${next.next}.`);
-  $('etext').textContent = parts.join(' ');
+  const row = game.best === game.right ? 'alle' : game.best, lines = [`${game.right} ${game.right === 1 ? 'Aufgabe' : 'Aufgaben'} richtig` + (game.best > 2 ? `, ${row} in einer Reihe!` : '.')];
+  if (old) lines.push(won ? `Das sind ${number(game.km - old)} km mehr als vorher.` : game.km === old ? 'Genau so hoch wie dein Rekord!' : `Bis zu deinem Rekord fehlen ${number(old - game.km)} km.`);
+  if (here) lines.push(`Du warst ${here.name}.`);
+  if (next && !(old && !won)) lines.push(`In ${next.km} km Höhe ${next.many ? 'warten' : 'wartet'} ${next.next}.`);
+  $('etext').textContent = lines.join(' ') + (show3d ? earn(game.right) : '');
   $('ehead').style.display = game.missed.size ? '' : 'none';
   $('miss').innerHTML = [...game.missed].map(([t, r]) => `<li>${t} = ${r}</li>`).join('');
-  readout(); show('end');
+  readout(); drawYard(); show('end');
 }
 
 $('keys').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'del'].map(k => `<button data-k="${k}"${k === 'clear' ? '>Leeren' : k === 'del' ? ' aria-label="Letzte Ziffer löschen">⌫' : '>' + k}</button>`).join('');
@@ -155,12 +230,24 @@ $('keys').addEventListener('pointerdown', e => { const b = e.target.closest('but
 $('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (b && e.detail === 0) key(b.dataset.k); }); // keyboard and screen readers
 addEventListener('touchend', wakeAudio);
 addEventListener('keydown', e => {
+  if (view === 'ride') { if (e.key === 'ArrowLeft') trip.keys = -1; else if (e.key === 'ArrowRight') trip.keys = 1; else if (e.key === 'Escape') quit(); return; }
   if (view !== 'play' || e.metaKey || e.ctrlKey || e.altKey) return;
   if (/^[0-9]$/.test(e.key)) key(e.key); else if (e.key === 'Backspace') key('del'); else if (e.key === 'Escape') goHome();
 });
-const goHome = () => { game = null; toast = null; drawHome(); show('home'); };
+addEventListener('keyup', e => { if (trip && /^Arrow(Left|Right)$/.test(e.key)) trip.keys = 0; });
+const goHome = () => { game = trip = build = null; toast = null; $('big').className = ''; document.body.classList.remove('launch'); drawHome(); show('home'); };
 $('start').onclick = $('again').onclick = startGame;
-$('quit').onclick = $('back').onclick = goHome;
+// Leaving during the countdown keeps the rocket; during the ride it counts as the end of the ride.
+const quit = () => view === 'ride' && trip.ride ? endTrip() : goHome();
+$('quit').onclick = quit; $('back').onclick = $('onward').onclick = goHome; $('fly').onclick = startTrip; $('skip').onclick = startRide;
+// A finger that was still busy with the game must not press a button that has just appeared under it.
+$('panel').addEventListener('click', e => { if ((view === 'end' || view === 'landed') && performance.now() - appeared < 450) { e.stopPropagation(); e.preventDefault(); } }, true);
+// A finger on the picture: steers the ride, or turns the rocket on the building site.
+let finger = null;
+const steer = e => { const r = $('stage').getBoundingClientRect(); trip.target = Math.max(-Ride.EDGE, Math.min(Ride.EDGE, ((e.clientX - r.left) / r.width * 2 - 1) * show3d.rideHalf())); };
+$('stage').addEventListener('pointerdown', e => { if (!show3d || view === 'play' || e.target.closest('button')) return; wakeAudio(); finger = { id: e.pointerId, x: e.clientX }; if (trip?.ride && view === 'ride') steer(e); });
+addEventListener('pointermove', e => { if (finger?.id !== e.pointerId) return; if (view === 'ride') { if (trip.ride) steer(e); } else { spin += (e.clientX - finger.x) * .012; finger.x = e.clientX; } });
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (finger?.id === e.pointerId) finger = null; });
 $('range').oninput = e => { max = +e.target.value; save('max', max); drawHome(); };
 const showSound = () => { $('waves').style.display = sound ? '' : 'none'; $('sound').ariaLabel = sound ? 'Ton ausschalten' : 'Ton einschalten'; };
 $('sound').onclick = () => { sound = !sound; save('sound', sound); wakeAudio(); showSound(); };
@@ -182,8 +269,19 @@ function skyAt(km, which) { let i = SKY.findLastIndex(s => s[0] <= km); i = Math
 
 function burst(n) { for (let i = 0; i < n; i++) { const a = hash(i + clock) * 6.28, v = 60 + 170 * hash(i * 3 + clock); sparks.push({ x: W / 2, y: H * .5, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 70, age: 0, color: ['#ffc83d', '#ff6b5e', '#7de0ff', '#fff', '#a6e37a'][i % 5] }); } }
 
+/** The 3D pictures, with sky and stars from the flat canvas behind them. */
+function draw3d(dpr) {
+  const now = clock; let km = view === 'landed' ? 620 : 0;
+  if (view === 'ride') { if (trip.ride) { km = 900; show3d.ride({ ride: trip.ride, model: trip.model, now, calm }); } else km = show3d.launch({ t: trip.t, model: trip.model, now, calm }); } else if (view === 'landed') show3d.yard({ model: trip.model, count: NEED, flying: null, spin: spin + now * .25, now, hop, moon: true, party, calm });
+  else show3d.yard({ model: model(), count: build ? build.at - (build.t >= 1 && build.at > build.from) : Math.min(NEED, parts), flying: build && build.t >= 0 && build.to > build.from && build.from < NEED ? { part: build.t >= 1 ? build.at - 1 : build.at, k: build.t } : null, spin: spin + (calm ? 0 : .35 * Math.sin(now * .4)), now, hop, party, calm });
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, skyAt(km, 1)); g.addColorStop(1, skyAt(km, 2)); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  const dark = Math.max(0, Math.min(1, (km - 90) / 200)); if (dark) { c.fillStyle = '#fff'; for (let i = 0; i < 90; i++) { c.globalAlpha = dark * (.25 + .5 * hash(i + 3)); oval(hash(i + 50) * W, hash(i) * H, .7 + hash(i), .7 + hash(i)); } c.globalAlpha = 1; }
+  if (view === 'ride' && trip.ride) { const f = $('fuel'), left = Math.max(0, 1 - trip.ride.t / Ride.SECONDS); f.firstElementChild.style.height = left * 100 + '%'; f.classList.toggle('low', left < .15); }
+}
+
 function draw() {
   const dpr = canvas.width / W, scale = 5; // points for a kilometre
+  if (show3d && view !== 'play') { draw3d(dpr); return; }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, skyAt(shown, 1)); g.addColorStop(1, skyAt(shown, 2)); c.fillStyle = g; c.fillRect(0, 0, W, H);
   const base = view === 'home' ? H - 46 : H * .74, size = Math.min(1.25, H / 290) * (view === 'home' ? 1.08 : 1), yOf = km => base + (shown - km) * scale;
@@ -253,12 +351,16 @@ function drawPlaces(yOf) {
 function resize() {
   const r = $('stage').getBoundingClientRect(), dpr = Math.min(2.5, devicePixelRatio || 1); W = Math.max(1, r.width); H = Math.max(1, r.height);
   canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  if (!show3d || view === 'play') return;
+  $('yard').classList.toggle('tight', H < 345); const stage = r.top, top = view === 'ride' ? 0 : Math.max(8, (view === 'home' ? $('sound') : $('record')).getBoundingClientRect().bottom - stage - (H < 330 ? 40 : 6)), yard = $('yard').offsetHeight;
+  show3d.resize(W, H, Math.min(2, dpr), top, yard && view !== 'ride' ? yard + 14 : 14);
 }
 new ResizeObserver(() => { resize(); draw(); }).observe($('stage'));
 let last = 0;
 function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; update(dt); draw(); }
 
 /** For checking the game with a program. */
-self.rakete = { makeTask, update, key, draw, state: () => ({ view, game, records, cat, max, shown }), jump: km => { game.km = shown = km; } };
+self.rakete = { makeTask, update, key, draw, state: () => ({ view, game, records, cat, max, shown, parts, rides, rideBest, trip, build, worth: worth(), has3d: !!show3d }), setParts: n => { parts = n; save('parts', n); build = null; drawYard(); }, jump: km => { game.km = shown = km; } };
+show3d = Space.create($('space')); if (!show3d) document.body.classList.add('flat'); // without 3D it stays the game it was
 showSound(); drawHome(); resize(); requestAnimationFrame(frame);
 }

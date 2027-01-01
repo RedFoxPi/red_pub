@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Rechenrakete</title>
-<meta name="description" content="Einmaleins und Teilen üben: Jede richtige Antwort bringt die Rakete höher. Schlag deinen eigenen Rekord!">
+<meta name="description" content="Einmaleins und Teilen üben: Jede richtige Antwort bringt die Rakete höher. Baue mit Hoppel eine Rakete und flieg zum Möhrenmond!">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -23,6 +23,22 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 button:focus-visible,input:focus-visible{outline:3px solid #0a5cff;outline-offset:2px}
 #stage{position:relative;overflow:hidden;background:#7cc6f2}
 canvas{position:absolute;inset:0;width:100%;height:100%}
+#space{pointer-events:none}body:not([data-view=play]) #stage{touch-action:none}
+body[data-view=play] #space{display:none}
+#yard{position:absolute;left:max(12px,env(safe-area-inset-left,0px));right:12px;bottom:10px;max-width:480px;margin:0 auto;background:#ffffffeb;border-radius:18px;padding:8px 14px 9px;display:none}
+body[data-view=home] #yard,body[data-view=end] #yard{display:block}
+body.flat #yard{display:none!important}
+#story{margin:0 0 5px;font-size:16px;line-height:1.25}body[data-view=home] #yard.tight #story,#yard.tight.ready #story{display:none}
+body:not([data-view=play]):not([data-view=ride]):not([data-view=landed]) #yard.tight.ready{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}body #yard.tight.ready #fly{min-height:46px;font-size:19px;margin-bottom:5px}body #yard.tight.ready .line{flex-direction:column;gap:0;margin:0;font-size:13px}
+#parts{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}#parts i{height:10px;border-radius:5px;background:#cfdcea}#parts i.on{background:var(--gold)}#parts i.new{background:#ff8a24}
+#yard div.line{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-top:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#fly{margin:2px 0 7px;min-height:52px;background:#ff8a24;color:#2b1300;box-shadow:0 5px 0 #b95a0c;animation:call 1s infinite alternate ease-in-out}
+#fly:active{box-shadow:0 2px 0 #b95a0c}@keyframes call{to{background:#ffc83d}}
+#big{position:absolute;left:0;right:0;top:max(84px,13%);text-align:center;color:#fff;font-size:clamp(28px,8vmin,46px);line-height:1.15;font-weight:900;text-shadow:0 2px 0 #17304f,0 0 12px #17304f;padding:0 20px;pointer-events:none;opacity:0;transition:opacity .25s}
+#big.on{opacity:1}#big.count{font-size:84px;line-height:1}
+#skip{position:absolute;right:max(14px,env(safe-area-inset-right,0px));bottom:max(18px,env(safe-area-inset-bottom,0px));min-height:46px;border-radius:23px;padding:0 18px;background:#ffffffd9;display:none}
+body[data-view=ride].launch #skip{display:block}body.launch #read,body.launch #fuel{visibility:hidden}
+[hidden]{display:none!important}
 #stage header{position:absolute;left:0;right:0;top:0;display:flex;align-items:flex-start;gap:10px;
   padding:max(12px,env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 0 max(14px,env(safe-area-inset-left,0px))}
 .round{width:44px;height:44px;flex:none;border-radius:22px;background:#ffffffd9;display:grid;place-items:center}
@@ -35,8 +51,9 @@ h1{margin:0;flex:1;font-size:clamp(34px,9vmin,54px);line-height:1;font-weight:90
 #fuel.low i{background:var(--red)}
 #panel{padding:14px max(16px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;justify-content:center;background:#fff;overflow-y:auto}
 #panel section{width:100%;max-width:520px;margin:0 auto;display:none}
-body[data-view=home] #home,body[data-view=play] #play,body[data-view=end] #end{display:block}
-body:not([data-view=home]) h1,body[data-view=home] #read,body:not([data-view=play]) #fuel,body[data-view=home] #quit{display:none}
+body[data-view=home] #home,body[data-view=play] #play,body[data-view=end] #end,body[data-view=landed] #landed{display:block}
+body:not([data-view=home]) h1,body[data-view=home] #read,body:not([data-view=play]):not([data-view=ride]) #fuel,body[data-view=home] #quit{display:none}
+body[data-view=ride]{grid-template:minmax(0,1fr)/minmax(0,1fr)!important}body[data-view=ride] #panel{display:none}
 #cats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 #cats button{background:var(--key);border-radius:18px;padding:10px 4px;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15}
 #cats b{font-size:26px;line-height:1;font-weight:900;white-space:nowrap}
@@ -52,6 +69,7 @@ label output{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums}
 #range::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:7px solid var(--red)}
 #hint{margin:0 0 12px;font-size:15px;color:var(--soft);font-weight:500}
 .go{width:100%;min-height:58px;border-radius:20px;background:var(--red);color:#fff;font-size:22px;font-weight:900;box-shadow:0 5px 0 #a11d24}
+.go small{font-size:15px;font-weight:700;margin-left:6px}
 .go:active{transform:translateY(3px);box-shadow:0 2px 0 #a11d24}
 .quiet{background:var(--key);color:var(--ink);box-shadow:0 5px 0 #bdd2e8}.quiet:active{box-shadow:0 2px 0 #bdd2e8}
 #task{display:flex;justify-content:center;align-items:center;gap:12px;font-size:clamp(38px,11vmin,52px);line-height:1;font-weight:900;margin:2px 0 12px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -63,7 +81,7 @@ label output{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums}
 #keys [data-k=del],#keys [data-k=clear]{font-size:18px;color:var(--soft)}
 h2{margin:0;font-size:30px;line-height:1.1;font-weight:900}
 h3{margin:0 0 6px;font-size:17px}
-#end p{margin:6px 0 10px}
+#end p,#landed p{margin:6px 0 10px}
 #miss{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 14px;padding:0;list-style:none;font-variant-numeric:tabular-nums}
 #miss li{background:#fff0c9;border-radius:11px;padding:5px 11px;font-size:18px;white-space:nowrap}
 .row{display:grid;grid-template-columns:1fr 1.5fr;gap:10px;padding-bottom:5px}.row .go{font-size:19px}
@@ -71,6 +89,7 @@ h3{margin:0 0 6px;font-size:17px}
   body{grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(330px,1fr)}
   #panel{padding-left:20px}
 }
+@media(prefers-reduced-motion:reduce){#fly{animation:none}}
 @media(orientation:landscape) and (max-height:440px){
   #cats button{min-height:82px;padding:6px 4px}label{margin-top:8px}#hint{margin-bottom:8px;font-size:14px}.go{min-height:50px}
   #task{margin-bottom:9px}#keys button{min-height:50px}#keys{gap:7px}
@@ -80,6 +99,7 @@ h3{margin:0 0 6px;font-size:17px}
 <body data-view="home">
 <div id="stage">
   <canvas id="sky" role="img" aria-label="Eine Rakete fliegt durch den Himmel"></canvas>
+  <canvas id="space" aria-hidden="true"></canvas>
   <header>
     <button class="round" id="quit" aria-label="Zurück zur Auswahl"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     <h1>Rechen&shy;rakete</h1>
@@ -87,6 +107,8 @@ h3{margin:0 0 6px;font-size:17px}
     <button class="round" id="sound" aria-label="Ton"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path id="waves" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
   </header>
   <div id="fuel" role="img" aria-label="Tank"><i></i></div>
+  <div id="yard"><p id="story" role="status"></p><button class="go" id="fly" hidden>Abheben!</button><div id="parts" aria-hidden="true"></div><div class="line"><span id="count"></span><span id="ridebest"></span></div></div>
+  <div id="big" role="status"></div><button id="skip">Überspringen</button>
 </div>
 <div id="panel">
   <section id="home">
@@ -94,7 +116,7 @@ h3{margin:0 0 6px;font-size:17px}
     <label for="range"><span>Zahlen bis</span><output id="max" for="range">10</output></label>
     <input id="range" type="range" min="5" max="25" step="1" value="10">
     <p id="hint"></p>
-    <button class="go" id="start">Start</button>
+    <button class="go" id="start">Start <small id="worth"></small></button>
   </section>
   <section id="play">
     <div id="task" aria-live="polite"><span id="question"></span><span>=</span><span id="answer"></span></div>
@@ -104,7 +126,12 @@ h3{margin:0 0 6px;font-size:17px}
     <h2 id="etitle"></h2><p id="etext"></p><h3 id="ehead">Zum Merken</h3><ul id="miss"></ul>
     <div class="row"><button class="go quiet" id="back">Auswahl</button><button class="go" id="again">Nochmal!</button></div>
   </section>
+  <section id="landed">
+    <h2 id="ltitle"></h2><p id="ltext"></p><button class="go" id="onward">Weiter</button>
+  </section>
 </div>
+<script src="ride.js"></script>
+<script src="space.js"></script>
 <script src="game.js"></script>
 <script>
 // Start without internet, only on the game's own address (not from a file).
