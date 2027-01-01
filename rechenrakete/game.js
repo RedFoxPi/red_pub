@@ -1,13 +1,9 @@
 'use strict';
 // Rechenrakete: each right answer lifts the rocket, and each round brings parts for a rocket in 3D that Hoppel
-// builds and flies. No libraries. ride.js has the rules of the ride, space.js the 3D pictures.
+// builds and flies. No libraries. tasks.js makes the tasks, ride.js has the rules of the ride, space.js the 3D pictures.
 {
-const SECONDS = 60, BASE = 10, BONUS = 10; // km for a right answer, and the most extra km for a row of right answers
-const CATS = [
-  { id: 'mal', sign: '7 · 8', name: 'Kleines Einmaleins' },
-  { id: 'geteilt', sign: '56 : 7', name: 'Teilen' },
-  { id: 'mix', sign: '·  :', name: 'Mix' },
-];
+const SECONDS = 60, BASE = 10, FRACTION = 20, BONUS = 10; // km for a right answer, for one with fractions, and the most extra km for a row of right answers
+const pretty = text => text.replace(/(\d+)\/(\d+)/g, '<span class="fr" role="img" aria-label="$1/$2"><i>$1</i><i>$2</i></span>'); // 3/4 as a real fraction
 // Real heights, rounded.
 const PLACES = [
   { km: 10, name: 'bei den Flugzeugen', next: 'die Flugzeuge', many: true }, { km: 30, name: 'bei den Wetterballons', next: 'die Wetterballons', many: true },
@@ -18,19 +14,11 @@ const PLACES = [
 
 // ---------------------------------------------------------------- Tasks
 
-const pick = n => Math.floor(Math.random() * n);
-/** One factor goes up to max, the other one up to max but never beyond 10. The factor 1 is rare. */
-function makeTask(cat, max) {
-  const factor = top => Math.random() < .06 ? 1 : 2 + pick(top - 1);
-  const big = factor(max), small = factor(Math.min(10, max)), [a, b] = pick(2) ? [big, small] : [small, big];
-  const divide = cat === 'geteilt' || cat === 'mix' && pick(2) === 1;
-  return divide ? { text: `${a * b} : ${a}`, result: b } : { text: `${a} · ${b}`, result: a * b };
-}
 /** Missed tasks come back after three others; none of the last tasks is repeated otherwise. */
 function nextTask() {
   const due = game.again.findIndex(t => t.at <= game.asked);
   let task = due >= 0 ? game.again.splice(due, 1)[0].task : null;
-  for (let i = 0; !task || due < 0 && i < 30 && game.recent.includes(task.text); i++) task = makeTask(cat, max);
+  for (let i = 0; !task || due < 0 && i < 30 && game.recent.includes(task.text); i++) task = Tasks.make(choice);
   game.recent = [task.text, ...game.recent].slice(0, 6); game.asked++;
   return task;
 }
@@ -39,10 +27,10 @@ function nextTask() {
 
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem('rakete.' + key)) ?? fallback; } catch { return fallback; } };
 const save = (key, value) => { try { localStorage.setItem('rakete.' + key, JSON.stringify(value)); } catch { /* plays without it */ } };
-const records = load('records', {}); // "category-max": km
-let cat = load('cat', 'mal'), max = Math.max(5, Math.min(25, load('max', 10))), sound = load('sound', true), audio = null;
-if (!CATS.some(c => c.id === cat)) cat = 'mal';
-const recordOf = (c = cat, m = max) => records[`${c}-${m}`] || 0;
+const records = load('records', {}); // Tasks.key(choice): km
+const choice = { ops: ['mal'], frac: false, max: 10 }; // every launch begins with this; only the records are kept
+let sound = load('sound', true), audio = null;
+const recordOf = () => records[Tasks.key(choice)] || 0;
 
 function wakeAudio() {
   if (!audio) { const A = self.AudioContext || self.webkitAudioContext; if (A) try { audio = new A(); } catch { return; } }
@@ -67,7 +55,7 @@ const sfx = {
 
 // ---------------------------------------------------------------- Hoppel's rocket
 
-const ENOUGH = 5, HARD = 15, NEED = Space.PARTS; // right answers needed for the extra parts; "Zahlen bis" that counts as hard
+const enough = () => choice.frac ? 3 : 5, HARD = 15, NEED = Space.PARTS; // right answers needed for the extra parts; "Zahlen bis" that counts as hard
 const STORY = [
   'Hoppel schraubt die Düse an. Da kommt später das Feuer raus!', 'Der Tank ist dran. Hoppel tankt Möhrensaft.', 'Die erste Flosse sitzt. Fast wie bei einem Fisch!', 'Die zweite Flosse! Jetzt fliegt die Rakete schön gerade.',
   'Die Heckflosse ist fest. Damit kann Hoppel lenken.', 'Das Mittelteil ist da: viel Platz für Salat.', 'Das Cockpit! Durch die Glaskuppel sieht Hoppel die Sterne.', 'Zwei Zusatzraketen! Jetzt wird es richtig schnell.', 'Die Spitze ist drauf. Fast fertig!', 'Die Möhrenantenne sitzt. Die Rakete ist fertig!',
@@ -76,14 +64,14 @@ const STORY = [
 let parts = Math.max(0, Math.floor(load('parts', 0)) || 0), rides = Math.max(0, Math.floor(load('rides', 0)) || 0), rideBest = Math.max(0, load('ride', 0) || 0);
 let show3d = null, build = null, hop = null, party = null, spin = -.35, trip = null;
 const model = () => rides % Space.MODELS.length, pieces = n => n === 1 ? '1 Teil' : n + ' Teile', starsText = n => n === 1 ? '1 Stern' : number(n) + ' Sterne';
-/** Every round brings a part; Mix and high numbers bring one more each. */
-const worth = () => 1 + (cat === 'mix') + (max >= HARD);
+/** Every round brings a part; several kinds of tasks, high numbers and fractions bring one more each. */
+const worth = () => 1 + (choice.ops.length > 1) + (choice.max >= HARD) + choice.frac;
 
 function earn(right) {
-  const full = worth(), got = right >= ENOUGH ? full : right ? 1 : 0, from = parts; parts += got; save('parts', parts);
+  const full = worth(), got = right >= enough() ? full : right ? 1 : 0, from = parts; parts += got; save('parts', parts);
   build = { from, to: parts, at: Math.min(from, NEED), t: -.7 }; hop = party = null; // the new parts fly in one after another
   if (!right) return ' Für ein Bauteil brauchst du eine richtige Antwort.';
-  return got < full ? ` Ab ${ENOUGH} richtigen gibt es hier ${full} Bauteile.` : '';
+  return got < full ? ` Ab ${enough()} richtigen gibt es hier ${full} Bauteile.` : '';
 }
 function drawYard() {
   const done = build ? build.at : Math.min(NEED, parts), ready = done >= NEED, spare = parts - NEED, { name } = Space.MODELS[model()];
@@ -142,22 +130,44 @@ let appeared = 0, game = null, view = 'home', shown = 0, clock = 0, boost = 0, s
 
 function show(next) { view = next; document.body.dataset.view = next; appeared = performance.now(); resize(); }
 
-function drawHome() {
-  $('cats').innerHTML = CATS.map(c => `<button id="cat-${c.id}" aria-pressed="${c.id === cat}"><b>${c.sign}</b><span>${c.name}</span><small>${recordOf(c.id) ? 'Rekord ' + number(recordOf(c.id)) + ' km' : 'noch kein Rekord'}</small></button>`).join('');
-  for (const c of CATS) $('cat-' + c.id).onclick = () => { cat = c.id; save('cat', cat); drawHome(); $('cat-' + c.id).focus({ preventScroll: true }); };
-  $('range').value = max; $('range').style.setProperty('--at', `calc(18px + (100% - 36px) * ${(max - 5) / 20})`); $('max').textContent = max;
-  const small = Math.min(10, max), product = `${max} · ${small} = ${max * small}`, division = `${max * small} : ${small} = ${max}`;
-  $('hint').textContent = `Die schwerste Aufgabe: ${cat === 'mal' ? product : cat === 'geteilt' ? division : product + ' oder ' + division}`;
+/** The choice as it is, with the texts that depend on it. warn: somebody wanted to switch off the last kind of task. */
+function drawHome(warn) {
+  for (const o of Tasks.OPS) $('op-' + o.id).setAttribute('aria-pressed', choice.ops.includes(o.id)); $('frac').setAttribute('aria-pressed', choice.frac);
+  const { max } = choice; $('range').value = max; $('range').style.setProperty('--at', `calc(18px + (100% - 36px) * ${(max - 5) / 20})`); $('max').textContent = max;
+  $('hint').className = warn ? 'warn' : ''; $('hint').innerHTML = warn ? 'Eine Rechenart muss an bleiben.' : `<span>Zum Beispiel ${Tasks.make(choice).text}</span><b>${recordOf() ? 'Rekord ' + number(recordOf()) + ' km' : 'Noch kein Rekord'}</b>`;
   drawYard();
 }
+function choose(change) { Object.assign(choice, change); drawHome(); }
+function toggle(id) {
+  const ops = Tasks.OPS.map(o => o.id).filter(o => choice.ops.includes(o) !== (o === id)); if (ops.length) choose({ ops }); else drawHome(true);
+}
+$('ops').innerHTML = Tasks.OPS.map(o => `<button class="tog" id="op-${o.id}"><b>${o.sign}</b>${o.name}</button>`).join('');
+for (const o of Tasks.OPS) $('op-' + o.id).onclick = () => toggle(o.id);
+$('frac').onclick = () => choose({ frac: !choice.frac });
+
+/** All records: one heading for each choice of kinds, one field for each number range. A field starts that choice. */
+function drawScores() {
+  const groups = new Map(), now = Tasks.key(choice);
+  for (const [key, km] of Object.entries(records)) { const p = Tasks.parse(key); if (!p || !(km > 0)) continue; const id = key.replace(/-\d+$/, ''); if (!groups.has(id)) groups.set(id, { ...p, list: [] }); groups.get(id).list.push({ key, km, max: p.max }); }
+  const order = g => g.frac * 1000 + g.ops.length * 100 + Tasks.OPS.findIndex(o => o.id === g.ops[0]) * 10 + Tasks.OPS.findIndex(o => o.id === g.ops.at(-1)), names = g => { const n = Tasks.OPS.filter(o => g.ops.includes(o.id)); return { signs: n.map(o => o.sign).join(' '), name: n.length === 4 ? 'Alles gemischt' : n.map(o => o.name).join(', ').replace(/, ([^,]*)$/, ' und $1') }; };
+  $('table').innerHTML = (show3d ? `<div id="flight"><span>Raketenflug<small>${rides ? rides === 1 ? '1 Flug zum Möhrenmond' : number(rides) + ' Flüge zum Möhrenmond' : 'Baue zuerst die Rakete fertig'}</small></span><b>${rideBest ? number(rideBest) + ' ★' : '–'}</b></div>` : '') +
+    (groups.size ? [...groups.values()].sort((a, b) => order(a) - order(b)).map(g => { const n = names(g); return `<h3><b>${n.signs}</b>${g.frac ? 'Brüche: ' : ''}${n.name}</h3><div class="list">${g.list.sort((a, b) => a.max - b.max).map(r => `<button data-key="${r.key}"${r.key === now ? ' class="now"' : ''}><b>${number(r.km)} km</b><small>Zahlen bis ${r.max}</small></button>`).join('')}</div>`; }).join('') + '<p style="margin-top:16px">Tippe auf einen Rekord, um ihn zu schlagen.</p>' : '<p style="margin-top:16px">Hier stehen bald deine Rekorde. Flieg los!</p>');
+}
+$('toScores').onclick = () => { drawScores(); show('scores'); $('panel').scrollTop = 0; };
+$('table').onclick = e => { const b = e.target.closest('[data-key]'); if (b) { choose(Tasks.parse(b.dataset.key)); goHome(); } };
 
 function startGame() {
   wakeAudio(); build = hop = party = null;
   game = { km: 0, left: SECONDS, count: 3, streak: 0, best: 0, right: 0, asked: 0, recent: [], again: [], missed: new Map(), task: null, typed: '', hold: 0, record: recordOf(), beaten: false, over: false };
   shown = 0; sparks = []; toast = null; $('question').textContent = '3'; setAnswer(''); $('task').style.visibility = 'hidden'; readout(); show('play'); sfx.count();
 }
-function ask() { game.task = nextTask(); game.typed = ''; $('question').textContent = game.task.text; setAnswer(''); }
-function setAnswer(text, state = '') { $('answer').textContent = text; $('answer').className = state; }
+function ask(task = nextTask()) { game.task = task; game.typed = game.below = ''; game.low = false; game.wait = 0; $('question').innerHTML = pretty(game.task.text); setAnswer(''); }
+/** For fractions, text is 'top/bottom' and the field that takes the digits is marked. */
+function setAnswer(text, state = '') {
+  const a = $('answer'), frac = !!game?.task?.den; a.className = state + (frac ? ' frac' : '');
+  if (frac) { const [n, d = ''] = text.split('/'); a.innerHTML = `<i${!state && !game.low ? ' class="now"' : ''}>${n}</i><hr><i${!state && game.low ? ' class="now"' : ''}>${d}</i>`; } else a.textContent = text;
+  const down = frac && !state && !game.low, k = $('keys').querySelector('[data-k=clear]'); k.textContent = down ? 'Nenner ↓' : 'Leeren'; k.className = down && game.typed ? 'next' : '';
+}
 function readout() {
   $('height').textContent = number(game.km) + ' km';
   $('record').textContent = game.beaten ? 'Neuer Rekord!' : game.record ? `Rekord ${number(game.record)} km` : 'Dein erster Flug';
@@ -165,6 +175,7 @@ function readout() {
 
 function key(k) {
   if (view !== 'play' || !game.task || game.hold > 0 || game.over) return;
+  if (game.task.den) { fractionKey(k); return; }
   if (k === 'del') game.typed = game.typed.slice(0, -1);
   else if (k === 'clear') game.typed = '';
   else if (!(game.typed === '' && k === '0')) game.typed += k;
@@ -172,16 +183,25 @@ function key(k) {
   // The answer counts as soon as it has as many digits as the result; there is no enter key.
   if (game.typed.length >= String(game.task.result).length) check();
 }
+/** First the numerator, then the key "Nenner" (or two digits), then the denominator. */
+function fractionKey(k) {
+  if (k === 'del') { if (!game.low) game.typed = game.typed.slice(0, -1); else if (game.below) game.below = game.below.slice(0, -1); else game.low = false; }
+  else if (k === 'clear') { if (game.low) { game.typed = game.below = ''; game.low = false; } else if (game.typed) game.low = true; }
+  else { const part = game.low ? 'below' : 'typed'; if (!(game[part] === '' && k === '0') && game[part].length < 3) game[part] += k; if (!game.low && game.typed.length === 2) game.low = true; }
+  game.wait = 0; sfx.key(); setAnswer(`${game.typed}/${game.below}`);
+  if (Tasks.judge(game.task, game.typed, game.below) !== 'open') check();
+}
 function check() {
-  const { task } = game;
-  if (+game.typed === task.result) {
+  const { task } = game, typed = task.den ? `${game.typed}/${game.below}` : game.typed, other = task.den && typed !== task.result;
+  if (task.den ? Tasks.judge(task, game.typed, game.below) === 'right' : +typed === task.result) {
     game.streak++; game.right++; game.best = Math.max(game.best, game.streak);
-    const gain = BASE + Math.min(BONUS, game.streak - 1);
+    const gain = (choice.frac ? FRACTION : BASE) + Math.min(BONUS, game.streak - 1);
     game.km += gain; boost = 1; game.hold = .22; setAnswer(task.result, 'right'); sfx.right(game.streak);
     toast = { text: `+${gain} km`, age: 0 };
+    if (other) { game.hold = 1.1; setAnswer(typed, 'right'); toast = { text: `${typed} = ${task.result}`, age: -.5 }; } // right, but not in lowest terms
     if (!game.beaten && game.record && game.km > game.record) { game.beaten = true; toast = { text: 'Neuer Rekord!', age: -.6, big: true }; sfx.record(); burst(40); }
   } else {
-    game.streak = 0; game.hold = 1.7; shake = .5; sfx.wrong(); setAnswer(task.result, 'wrong');
+    game.streak = 0; game.hold = task.den ? 2.4 : 1.7; shake = .5; sfx.wrong(); setAnswer(task.result, 'wrong');
     toast = { text: `${task.text} = ${task.result}`, age: -.7 };
     game.missed.set(task.text, task.result); game.again.push({ task, at: game.asked + 3 });
   }
@@ -205,6 +225,8 @@ function update(dt) {
   }
   // The time stands still while a right solution is shown.
   if (game.hold > 0) { game.hold -= dt; if (game.hold > 0) return; if (game.left > 0) ask(); return; }
+  // A fraction that is not finished for a while counts as it is, so that nobody gets stuck.
+  if (game.task?.den && game.typed && game.below && (game.wait += dt) > 2.5) { check(); return; }
   const before = Math.ceil(game.left); game.left -= dt;
   if (game.left <= 5 && Math.ceil(game.left) !== before && game.left > 0) sfx.tick();
   if (game.left <= 0) endGame();
@@ -213,7 +235,7 @@ function update(dt) {
 function endGame() {
   game.over = true; game.task = null;
   const old = game.record, won = game.km > old, here = PLACES.filter(p => p.km <= game.km).at(-1), next = PLACES.find(p => p.km > game.km);
-  if (won) { records[`${cat}-${max}`] = game.km; save('records', records); burst(70); sfx.win(); } else sfx.end();
+  if (won) { records[Tasks.key(choice)] = game.km; save('records', records); burst(70); sfx.win(); } else sfx.end();
   $('etitle').textContent = won ? (old ? `Neuer Rekord: ${number(game.km)} km!` : `${number(game.km)} km hoch!`) : `${number(game.km)} km hoch`;
   const row = game.best === game.right ? 'alle' : game.best, lines = [`${game.right} ${game.right === 1 ? 'Aufgabe' : 'Aufgaben'} richtig` + (game.best > 2 ? `, ${row} in einer Reihe!` : '.')];
   if (old) lines.push(won ? `Das sind ${number(game.km - old)} km mehr als vorher.` : game.km === old ? 'Genau so hoch wie dein Rekord!' : `Bis zu deinem Rekord fehlen ${number(old - game.km)} km.`);
@@ -221,7 +243,7 @@ function endGame() {
   if (next && !(old && !won)) lines.push(`In ${next.km} km Höhe ${next.many ? 'warten' : 'wartet'} ${next.next}.`);
   $('etext').textContent = lines.join(' ') + (show3d ? earn(game.right) : '');
   $('ehead').style.display = game.missed.size ? '' : 'none';
-  $('miss').innerHTML = [...game.missed].map(([t, r]) => `<li>${t} = ${r}</li>`).join('');
+  $('miss').innerHTML = [...game.missed].map(([t, r]) => `<li>${pretty(`${t} = ${r}`)}</li>`).join('');
   readout(); drawYard(); show('end');
 }
 
@@ -232,14 +254,14 @@ addEventListener('touchend', wakeAudio);
 addEventListener('keydown', e => {
   if (view === 'ride') { if (e.key === 'ArrowLeft') trip.keys = -1; else if (e.key === 'ArrowRight') trip.keys = 1; else if (e.key === 'Escape') quit(); return; }
   if (view !== 'play' || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (/^[0-9]$/.test(e.key)) key(e.key); else if (e.key === 'Backspace') key('del'); else if (e.key === 'Escape') goHome();
+  if (/^[0-9]$/.test(e.key)) key(e.key); else if (game.task?.den && !game.low && /^([/]|Enter|ArrowDown)$/.test(e.key)) { e.preventDefault(); key('clear'); } else if (e.key === 'Backspace') key('del'); else if (e.key === 'Escape') goHome();
 });
 addEventListener('keyup', e => { if (trip && /^Arrow(Left|Right)$/.test(e.key)) trip.keys = 0; });
 const goHome = () => { game = trip = build = null; toast = null; $('big').className = ''; document.body.classList.remove('launch'); drawHome(); show('home'); };
 $('start').onclick = $('again').onclick = startGame;
 // Leaving during the countdown keeps the rocket; during the ride it counts as the end of the ride.
 const quit = () => view === 'ride' && trip.ride ? endTrip() : goHome();
-$('quit').onclick = quit; $('back').onclick = $('onward').onclick = goHome; $('fly').onclick = startTrip; $('skip').onclick = startRide;
+$('quit').onclick = quit; $('back').onclick = $('onward').onclick = $('fromScores').onclick = goHome; $('fly').onclick = startTrip; $('skip').onclick = startRide;
 // A finger that was still busy with the game must not press a button that has just appeared under it.
 $('panel').addEventListener('click', e => { if ((view === 'end' || view === 'landed') && performance.now() - appeared < 450) { e.stopPropagation(); e.preventDefault(); } }, true);
 // A finger on the picture: steers the ride, or turns the rocket on the building site.
@@ -248,7 +270,7 @@ const steer = e => { const r = $('stage').getBoundingClientRect(); trip.target =
 $('stage').addEventListener('pointerdown', e => { if (!show3d || view === 'play' || e.target.closest('button')) return; wakeAudio(); finger = { id: e.pointerId, x: e.clientX }; if (trip?.ride && view === 'ride') steer(e); });
 addEventListener('pointermove', e => { if (finger?.id !== e.pointerId) return; if (view === 'ride') { if (trip.ride) steer(e); } else { spin += (e.clientX - finger.x) * .012; finger.x = e.clientX; } });
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (finger?.id === e.pointerId) finger = null; });
-$('range').oninput = e => { max = +e.target.value; save('max', max); drawHome(); };
+$('range').oninput = e => choose({ max: +e.target.value });
 const showSound = () => { $('waves').style.display = sound ? '' : 'none'; $('sound').ariaLabel = sound ? 'Ton ausschalten' : 'Ton einschalten'; };
 $('sound').onclick = () => { sound = !sound; save('sound', sound); wakeAudio(); showSound(); };
 
@@ -280,6 +302,7 @@ function draw3d(dpr) {
 }
 
 function draw() {
+  if (view === 'scores') return;
   const dpr = canvas.width / W, scale = 5; // points for a kilometre
   if (show3d && view !== 'play') { draw3d(dpr); return; }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -351,7 +374,7 @@ function drawPlaces(yOf) {
 function resize() {
   const r = $('stage').getBoundingClientRect(), dpr = Math.min(2.5, devicePixelRatio || 1); W = Math.max(1, r.width); H = Math.max(1, r.height);
   canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-  if (!show3d || view === 'play') return;
+  if (!show3d || view === 'play' || view === 'scores') return;
   $('yard').classList.toggle('tight', H < 345); const stage = r.top, top = view === 'ride' ? 0 : Math.max(8, (view === 'home' ? $('sound') : $('record')).getBoundingClientRect().bottom - stage - (H < 330 ? 40 : 6)), yard = $('yard').offsetHeight;
   show3d.resize(W, H, Math.min(2, dpr), top, yard && view !== 'ride' ? yard + 14 : 14);
 }
@@ -360,7 +383,7 @@ let last = 0;
 function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; update(dt); draw(); }
 
 /** For checking the game with a program. */
-self.rakete = { makeTask, update, key, draw, state: () => ({ view, game, records, cat, max, shown, parts, rides, rideBest, trip, build, worth: worth(), has3d: !!show3d }), setParts: n => { parts = n; save('parts', n); build = null; drawYard(); }, jump: km => { game.km = shown = km; } };
+self.rakete = { ask, update, key, draw, state: () => ({ view, game, records, choice, shown, parts, rides, rideBest, trip, build, worth: worth(), has3d: !!show3d }), setParts: n => { parts = n; save('parts', n); build = null; drawYard(); }, jump: km => { game.km = shown = km; } };
 show3d = Space.create($('space')); if (!show3d) document.body.classList.add('flat'); // without 3D it stays the game it was
 showSound(); drawHome(); resize(); requestAnimationFrame(frame);
 }
