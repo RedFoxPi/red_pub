@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Reithalle</title>
+<meta name="description" content="Tippe auf ein Pferd und zeichne seinen Weg. Wie lange reiten alle, ohne sich zu berühren?">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Reithalle">
+<meta name="theme-color" content="#b99a78">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+:root{--ink:#4a2a17;--soft:#7d5c45;--key:#f7e6cd;--red:#d8432f;--gold:#ffc42e}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;color-scheme:light;background:#fffaf1;color:var(--ink);touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  font:600 17px/1.35 ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",Nunito,system-ui,sans-serif;display:grid;grid-template-rows:minmax(0,1fr) auto}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #0a5cff;outline-offset:2px}
+#stage{position:relative;overflow:hidden;background:#b99a78;touch-action:none}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+header{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;pointer-events:none;
+  padding:max(10px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px))}
+.round{width:44px;height:44px;flex:none;border-radius:22px;background:#fffaf1e6;display:grid;place-items:center;pointer-events:auto}
+.round svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+h1{margin:0;flex:1;font-size:clamp(36px,10vmin,56px);line-height:1;font-weight:900;color:#fff;text-shadow:0 3px 0 #8d5230,0 0 14px #8d523066}
+#read{flex:1;display:flex;align-items:baseline;gap:12px;color:#fff;text-shadow:0 2px 0 #6b3d20,0 0 8px #6b3d2099;font-variant-numeric:tabular-nums;white-space:nowrap}
+#time{font-size:32px;line-height:1.1;font-weight:900}
+#big{position:absolute;left:0;right:0;top:max(76px,15%);text-align:center;color:#fff;font-size:clamp(21px,5.8vmin,36px);line-height:1.15;font-weight:900;text-shadow:0 2px 0 #6b3d20,0 0 12px #6b3d20;padding:0 22px;pointer-events:none;opacity:0;transition:opacity .25s}
+#big.on{opacity:1}#big.count{font-size:110px;top:38%}
+#panel{padding:14px max(16px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;justify-content:center;overflow-y:auto;background:#fffaf1}
+#panel section{width:100%;max-width:520px;margin:0 auto;display:none}
+body[data-view=home] #home,body[data-view=end] #end,body[data-view=scores] #scores{display:block}
+body[data-view=play]{grid-template:minmax(0,1fr)/minmax(0,1fr)!important}body[data-view=play] #panel,body[data-view=play] h1,body[data-view=home] #read,body[data-view=home] #quit,body[data-view=scores] header,body[data-view=end] h1{display:none}
+h3{margin:0 0 6px;font-size:17px}
+.pick{display:grid;gap:7px;margin-bottom:12px}#counts{grid-template-columns:repeat(6,minmax(0,1fr))}#gaits{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pick button{background:var(--key);border-radius:15px;min-height:50px;font-size:21px;font-weight:900;line-height:1.15;padding:4px 2px}
+#gaits button{font-size:18px}#gaits small{display:block;font-size:14px;font-weight:600;color:var(--soft)}
+.pick [aria-pressed=true]{background:var(--ink);color:#fff}#gaits [aria-pressed=true] small{color:#ecd5bd}
+.line{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 11px}
+#record{font-variant-numeric:tabular-nums}
+#toScores{background:#fff0c0;border-radius:14px;min-height:44px;padding:0 16px;white-space:nowrap}
+.go{width:100%;min-height:58px;border-radius:20px;background:var(--red);color:#fff;font-size:22px;font-weight:900;box-shadow:0 5px 0 #982417}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #982417}
+.quiet{background:var(--key);color:var(--ink);box-shadow:0 5px 0 #dcc19b}.quiet:active{box-shadow:0 2px 0 #dcc19b}
+h2{margin:0;font-size:30px;line-height:1.1;font-weight:900}#end p{margin:7px 0 14px}
+.row{display:grid;grid-template-columns:1fr 1.5fr;gap:10px;padding-bottom:5px}.row .go{font-size:19px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}.top .round{background:var(--key)}
+table{width:100%;border-collapse:separate;border-spacing:5px;table-layout:fixed;font-variant-numeric:tabular-nums}
+th{font-size:15px;color:var(--soft);font-weight:700;padding:2px}td{padding:0}td button{width:100%;min-height:46px;padding:0;border-radius:12px;background:var(--key);font-size:16px;font-weight:800}td .none{color:#a88a70;font-weight:600}
+td .now{outline:3px solid var(--gold);outline-offset:-3px}
+#scores p{margin:10px 4px 0;font-size:15px;color:var(--soft);font-weight:500}
+[hidden]{display:none!important}
+@media(orientation:landscape) and (min-width:560px){body{grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(330px,1fr)}#panel{padding-left:20px}}
+@media(orientation:landscape) and (max-height:440px){.pick{margin-bottom:8px}.pick button{min-height:46px}.line{margin-bottom:8px}.go{min-height:50px}h3{margin-bottom:3px}td button{min-height:38px}table{border-spacing:4px}.top{margin-bottom:4px}#scores p{margin-top:3px}}
+</style>
+</head>
+<body data-view="home">
+<div id="stage">
+  <canvas id="hall" role="img" aria-label="Pferde in einer Reithalle"></canvas>
+  <div id="big" role="status"></div>
+  <header>
+    <button class="round" id="quit" aria-label="Zurück zur Auswahl"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <h1>Reithalle</h1>
+    <div id="read"><span id="time">0,0</span><span id="goal"></span></div>
+    <button class="round" id="sound" aria-label="Ton"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path id="waves" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+  </header>
+</div>
+<div id="panel">
+  <section id="home">
+    <h3 id="h1">Wie viele Pferde?</h3><div class="pick" id="counts" role="group" aria-labelledby="h1"></div>
+    <h3 id="h2">Wie schnell?</h3><div class="pick" id="gaits" role="group" aria-labelledby="h2"></div>
+    <div class="line"><span id="record"></span><button id="toScores">Alle Rekorde</button></div>
+    <button class="go" id="start">Los geht’s!</button>
+  </section>
+  <section id="end">
+    <h2 id="etitle"></h2><p id="etext"></p>
+    <div class="row"><button class="go quiet" id="back">Auswahl</button><button class="go" id="again">Nochmal!</button></div>
+  </section>
+  <section id="scores">
+    <div class="top"><button class="round" id="fromScores" aria-label="Zurück zur Auswahl"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Rekorde</h2></div>
+    <table id="table"></table><p>Tippe auf ein Feld, um es zu spielen.</p>
+  </section>
+</div>
+<script src="rules.js"></script>
+<script src="scene.js"></script>
+<script src="game.js"></script>
+<script>
+// Start without internet, only on the game's own address (not from a file).
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
